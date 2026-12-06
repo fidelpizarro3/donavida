@@ -82,6 +82,9 @@ El `.env` del front es opcional: si no existe, usa `http://localhost:3000` como 
 | `web/` | `npm run build` | Build de producción en `web/dist` |
 | `api/` | `npm test` | Tests de la API (Jest + Supertest) |
 | `web/` | `npm run lint` | Linter (oxlint) |
+| `api/` | `npm run demo:preparar` | Arma la base de demo (`donavida_demo`, aparte de la tuya): ver [docs/base-de-demo.md](docs/base-de-demo.md) |
+| `api/` | `npm run demo:api` | API contra la base de demo, en el puerto 3200 |
+| `web/` | `npm run demo` | Front contra la API de demo, en http://localhost:5200 |
 
 ## Después de un `git pull`
 

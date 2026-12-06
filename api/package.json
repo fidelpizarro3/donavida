@@ -10,6 +10,8 @@
     "db:studio": "prisma studio",
     "crear-admin": "node scripts/crear-admin.js",
     "seed:historial": "node scripts/seed-historial.js",
+    "demo:preparar": "node scripts/demo/preparar.js",
+    "demo:api": "node scripts/demo/api.js",
     "test": "jest --runInBand"
   },
   "keywords": [],
