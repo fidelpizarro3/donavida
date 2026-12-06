@@ -2746,3 +2746,40 @@ input[type='radio'] {
     display: none;
   }
 }
+
+/* ─── Convocatoria: abrir un horario cuando no queda lugar en la agenda ──── */
+
+.franja-rapida {
+  margin: 0.75rem 0;
+  padding: 0.9rem 1rem;
+  background: var(--warning-light);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+  border-radius: var(--radius);
+}
+
+.franja-rapida p {
+  margin: 0 0 0.75rem;
+  color: var(--text-main);
+}
+
+.franja-rapida-campos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.franja-rapida-campos label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+@media (max-width: 560px) {
+  .franja-rapida-campos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

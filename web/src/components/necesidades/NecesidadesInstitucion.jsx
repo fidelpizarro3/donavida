@@ -161,6 +161,7 @@ export function NecesidadesInstitucion({ token, apiUrl }) {
               onMantenerAbierta={mantenerAbierta}
               onDecidirTurnos={decidirTurnos}
               pedir={pedir}
+              llamar={llamar}
               ocupado={ocupado}
             />
           ))}
