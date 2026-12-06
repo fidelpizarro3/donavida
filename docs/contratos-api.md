@@ -14,8 +14,8 @@ Los tres dominios agrupan las cinco áreas del DER:
 | Dominio | Áreas del DER | Tablas | Funcionalidades (N.º del Excel) | Responsable |
 |---|---|---|---|---|
 | **A. Cuentas y aptitud** | Identidad y acceso + Aptitud y normativa | `usuario`, `donante`, `institucion`, `usuario_institucion`, `suscripcion_push`, `pregunta`, `cuestionario_aptitud`, `respuesta_cuestionario`, `regla_elegibilidad`, `diferimiento`, `documento_normativa`, `consulta_asistente` | 1, 2, 3, 17, 18 | _a definir_ |
-| **B. Demanda y agenda** | Demanda y convocatoria + Agenda y donación | `necesidad`, `convocatoria`, `alerta`, `franja_horaria`, `turno`, `donacion` | 4, 8, 9, 10, 11, 14, 16 | _a definir_ |
-| **C. Inventario y red** | Inventario y red | `unidad_sangre`, `movimiento_unidad`, `transferencia`, `transferencia_item`, `stock_minimo` | 5, 6, 7, 12, 13, 15, 19 | _a definir_ |
+| **B. Demanda y agenda** | Demanda y convocatoria + Agenda y donación | `necesidad`, `convocatoria`, `alerta`, `franja_horaria`, `turno`, `donacion` | 4, 8, 9, 10, 11, 14 | _a definir_ |
+| **C. Inventario y red** | Inventario y red | `unidad_sangre`, `movimiento_unidad`, `transferencia`, `transferencia_item`, `stock_minimo` | 5, 6, 7, 12, 13, 15, 16, 19 | _a definir_ |
 
 **A confirmar:** el DER ubica `stock_minimo` en Identidad y acceso; acá se asigna a C porque lo usan el panel de
 stock y la búsqueda de transferencias.
@@ -66,7 +66,10 @@ Todas las respuestas de error tienen la misma forma:
 | 403 | `CUENTA_INACTIVA` | Login de un usuario con `activo = false` |
 | 404 | `NO_ENCONTRADO` | El recurso no existe |
 | 409 | `CONFLICTO` | El estado actual no permite la operación (email ya registrado, unidad ya reservada, etc.) |
+| 429 | `DEMASIADOS_PEDIDOS` | Se pasó el tope de pedidos a la IA por hora (TAREA-16) |
 | 500 | `ERROR_INTERNO` | Error no previsto |
+| 502 | `ERROR_IA` | La IA falló o no respondió (TAREA-16) |
+| 503 | `NO_CONFIGURADO` | Falta configurar un servicio en el servidor (push, IA) |
 
 ### Valores de los enums
 
@@ -880,6 +883,133 @@ en curso, agrupadas por institución (la más cercana primero; dentro de cada un
   }
   ```
   `necesidad` es `null` en un pedido a mano.
+
+#### `POST /api/panel/planificacion` ✅ implementado (TAREA-16)
+
+Proyección de los próximos 6 meses por escenarios: cuánto se va a usar, cuánto llega por otras fuentes, cuántas
+donaciones hay que conseguir con DonaVida, a cuántas personas convocar, qué se perdería por vencimiento y cuánto cuesta.
+No es un modelo entrenado: es una fórmula a la vista (`api/src/services/planificacion.js`) con los datos del sistema y los
+supuestos del planificador. No guarda nada.
+
+- **Rol:** `institucion` aprobada (la suya; si no está aprobada, 403 `SIN_PERMISO`) o `admin` (la red completa).
+- **Body (todo opcional):**
+  ```json
+  {
+    "componente": "globulos_rojos",
+    "grupoSanguineo": "O", "factorRh": "negativo",
+    "supuestos": {
+      "crecimientoMensual": 0.02,
+      "escenarioDemanda": 0.1,
+      "bajas": { "2027-01": 0.2 },
+      "tasaVencimiento": 0.05,
+      "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }
+    }
+  }
+  ```
+  - Los porcentajes van como fracción (`0.2` = 20 %). Sin grupo, se proyectan todos y se suman.
+  - Límites: `crecimientoMensual` de −0.2 a 0.2; `escenarioDemanda` ("¿y si la demanda sube?") de −0.5 a 1;
+    cada baja de donantes por mes (`YYYY-MM`) de 0 a 0.8; `tasaVencimiento` de 0 a 0.5 (sin ella, se usa la del sistema).
+  - Los costos que no se mandan toman **valores de ejemplo**.
+- **De dónde salen los datos:**
+  - **Del cuadro de stock contra demanda (TAREA-15):**
+    - los usos de los últimos 30 días (`usados`);
+    - el stock que se llega a usar y el que se vencería sin usarse;
+    - la tasa de presentación (donaciones / alertas en 90 días, o 0.5 como supuesto).
+  - **Otras fuentes:** lo que entró en los últimos 30 días sin una donación de DonaVida: unidades cargadas a mano
+    (colectas, reposición de familiares, el centro regional) y transferencias recibidas. Para la red, solo lo cargado a mano.
+  - **Tasa de vencimiento:** unidades vencidas / unidades que entraron (ingresos y transferencias recibidas; para la red,
+    solo ingresos) en 90 días. Con menos de 20 unidades, un supuesto: 5 % en glóbulos rojos y 15 % en plaquetas.
+- **La cuenta, para cada mes** (el primero, desde hoy hasta fin de mes):
+  ```
+  consumo       = usados ÷ 30 × días del mes × (1 + crecimiento)^(meses desde hoy) × (1 + escenario)
+  aRecibir      = consumo ÷ (1 − tasa de vencimiento)
+  perdidas      = aRecibir × tasa de vencimiento (+ el primer mes, el stock que se vence sin usarse)
+  otrasFuentes  = otras fuentes en 30 días ÷ 30 × días del mes × (1 − baja del mes)
+  donaciones    = aRecibir − otrasFuentes − stock útil (solo el primer mes), nunca menos de 0
+  aConvocar     = donaciones ÷ (tasa de presentación × (1 − baja del mes)), para arriba
+  costo         = aRecibir × porUnidad + perdidas × porVencida + aConvocar × porConvocado
+  ```
+  Se calcula por grupo, se redondea por grupo y se suma: lo que sobra de un grupo no cubre lo que falta de otro. El
+  crecimiento de la demanda lo cubre DonaVida (las otras fuentes siguen al ritmo de hoy).
+- **200:**
+  ```json
+  {
+    "componente": "globulos_rojos",
+    "alcance": "institucion",
+    "grupo": null,
+    "base": {
+      "diasConsumo": 30,
+      "usados": 86,
+      "otrasFuentes": 78,
+      "tasaPresentacion": { "tasa": 0.297, "segun": "historial", "alertas": 185, "donaciones": 55 },
+      "tasaVencimiento": { "tasa": 0.025, "segun": "historial", "entradas": 275, "vencidas": 7 },
+      "grupos": [{ "grupoSanguineo": "O", "factorRh": "negativo", "usados": 6, "otrasFuentes": 7, "disponible": 1, "utiles": 1, "seVencenSinUsar": 0 }]
+    },
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": {}, "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }, "tasaVencimiento": null },
+    "periodos": [
+      {
+        "numero": 1, "mes": "2026-12", "nombreMes": "diciembre", "desde": "2026-12-06", "hasta": "2026-12-31", "dias": 26,
+        "baja": 0, "tasaPresentacion": 0.297,
+        "consumo": 75, "aRecibir": 78, "otrasFuentes": 68, "donaciones": 0, "perdidas": 4, "aConvocar": 0, "costo": 4100000,
+        "stockQueSeVence": 2,
+        "grupos": [{ "grupoSanguineo": "O", "factorRh": "negativo", "consumo": 5, "aRecibir": 5, "otrasFuentes": 6, "donaciones": 0, "perdidas": 0, "aConvocar": 0, "costo": 250000 }]
+      }
+    ],
+    "total": { "consumo": 506, "aRecibir": 519, "otrasFuentes": 460, "donaciones": 60, "perdidas": 14, "aConvocar": 215, "costo": 26757500 },
+    "resumen": ["En los próximos 6 meses se usarían unas 506 unidades de glóbulos rojos. Por colectas, reposición y transferencias llegarían unas 460. Con DonaVida hay que conseguir unas 60 donaciones: convocar a unas 215 personas."]
+  }
+  ```
+  `tasaVencimiento.segun` es `historial`, `supuesto` o `planificador` (si la mandó). `resumen` son frases armadas con
+  reglas a partir de los números (sin IA). La respuesta trae además `"ia": { "disponible": true }` si el servidor tiene
+  configurado el asistente con IA (abajo).
+- **Errores:** 400 `DATOS_INVALIDOS` (componente, grupo o supuestos no válidos), 403 `SIN_PERMISO`.
+
+#### Asistente con IA de la planificación ✅ implementado (TAREA-16)
+
+La IA hace dos cosas y ninguna es calcular: traduce un escenario escrito por el planificador a supuestos, y redacta
+recomendaciones a partir de la proyección ya calculada (`api/src/services/asistentePlanificacion.js`).
+
+- **Modelo:** Claude Opus 5.5 (`claude-opus-5-5`), por la API de Anthropic.
+  - Usa salida estructurada (un JSON con esquema fijo) y esfuerzo bajo.
+  - Tiene activado el respaldo del servidor: si el modelo declina por sus filtros de seguridad, la API reintenta con otro.
+  - Se configura con `ANTHROPIC_API_KEY` en `api/.env` y, opcional, `IA_MODELO`.
+  - A la IA solo le llegan el texto del planificador y la proyección: ningún dato personal.
+- **Controles, en el código:**
+  - lo interpretado pasa por las mismas reglas que la carga a mano;
+  - si el análisis trae un número que no está en la proyección, se descarta;
+  - hay un tope de 30 pedidos por hora por usuario.
+- **Rol:** el mismo que `POST /api/panel/planificacion`.
+
+`POST /api/panel/planificacion/escenario`
+- **Body:** `{ "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales } }` (texto de 3 a
+  500 caracteres; supuestos con el mismo formato y límites de arriba).
+- **No aplica nada:** devuelve qué entendió para que el planificador confirme.
+  ```json
+  {
+    "origen": "ia",
+    "modelo": "claude-opus-5-5",
+    "explicacion": "Entendí que en enero vienen un 20 % menos de donantes.",
+    "cambios": ["Enero: un 20 % menos de donantes"],
+    "noEntendido": [],
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }, "tasaVencimiento": null }
+  }
+  ```
+  `supuestos` son los actuales con los cambios ya validados. Lo que está fuera de rango, o es un mes que no está en
+  los próximos 6, no se aplica y se explica en `noEntendido`.
+- **Errores:**
+  - 400 `DATOS_INVALIDOS`;
+  - 403 `SIN_PERMISO`;
+  - 429 `DEMASIADOS_PEDIDOS` (el tope por hora);
+  - 502 `ERROR_IA` (la IA falló o no respondió: se cargan los supuestos a mano);
+  - 503 `NO_CONFIGURADO` (falta `ANTHROPIC_API_KEY`).
+
+`POST /api/panel/planificacion/analisis`
+- **Body:** el mismo que `POST /api/panel/planificacion`. La API vuelve a calcular la proyección (no usa números que
+  mande el navegador) y se la pasa a la IA con los montos y porcentajes ya escritos.
+- **200:** `{ "origen": "ia", "recomendaciones": ["Conviene empezar a convocar antes de enero de 2027: ..."] }`. Si la IA no
+  está configurada, falla, llegó al tope o usa un número que no está en la proyección, responde el resumen con reglas:
+  `{ "origen": "reglas", "recomendaciones": [...], "aviso": "La IA usó un número que no está en la proyección: este es el resumen automático" }`.
+- **Errores:** 400 `DATOS_INVALIDOS`, 403 `SIN_PERMISO`.
 
 #### `POST /api/unidades` ✅ implementado
 

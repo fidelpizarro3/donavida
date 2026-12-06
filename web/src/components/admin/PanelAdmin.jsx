@@ -3,9 +3,10 @@ import { TarjetaAdminInstitucion } from './TarjetaAdminInstitucion'
 import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { Esqueleto } from '../comunes/Esqueleto'
 import { StockDemanda } from '../panel/StockDemanda'
+import { Planificacion } from '../panel/Planificacion'
 import { Estadisticas } from '../estadisticas/Estadisticas'
 import { PanelLateral } from '../comunes/PanelLateral'
-import { Building2, ChartColumn, TrendingUp } from 'lucide-react'
+import { Building2, ChartColumn, ChartSpline, TrendingUp } from 'lucide-react'
 
 const SECCIONES = [
   {
@@ -18,6 +19,7 @@ const SECCIONES = [
     grupo: 'Red',
     items: [
       { id: 'demanda', texto: 'Stock y demanda', icono: ChartColumn, descripcion: 'Stock contra demanda, sumando todas las instituciones.' },
+      { id: 'planificacion', texto: 'Planificación', icono: ChartSpline, descripcion: 'Los próximos 6 meses de toda la red.' },
       { id: 'estadisticas', texto: 'Estadísticas', icono: TrendingUp, descripcion: 'Convocatorias y donaciones de toda la red.' },
     ],
   },
@@ -161,6 +163,9 @@ export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
 
       {/* TAREA-15: el mismo cuadro de stock contra demanda, sumando toda la red */}
       {seccion === 'demanda' && <StockDemanda token={token} apiUrl={apiUrl} esAdmin />}
+
+      {/* TAREA-16: la misma planificación que ve cada institución, sumando toda la red */}
+      {seccion === 'planificacion' && <Planificacion token={token} apiUrl={apiUrl} esAdmin />}
 
       {/* TAREA-19: las mismas estadísticas que ve cada institución, sumando toda la red */}
       {seccion === 'estadisticas' && <Estadisticas token={token} apiUrl={apiUrl} esAdmin />}

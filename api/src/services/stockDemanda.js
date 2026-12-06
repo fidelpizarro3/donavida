@@ -110,6 +110,7 @@ function armarFilas({ unidades, necesidades, usos, enCamino }, componente) {
       necesitando,
       necesidades: faltantes,
       balance,
+      usados, // TAREA-16: lo usado en los últimos 30 días, sin redondear (de acá parte la proyección)
       consumoDiario: Math.round(consumoDiario * 10) / 10, // un decimal alcanza para mostrar
       diasCobertura,
       semaforo: calcularSemaforo({ balance, diasCobertura, disponible }),
