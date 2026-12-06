@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { pedirUbicacion } from './ubicacion'
+import { MapPin, Info } from 'lucide-react'
 
 export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
   // Ubicación (opcional): { latitud, longitud } o null. Sin ella no entra en las convocatorias
@@ -202,7 +203,7 @@ export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
             </label>
             {!formData.sabeGrupo && (
               <small style={{ color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                ℹ️ Si no conocés tu grupo, podés registrarte igual: se completará automáticamente en tu 1ra donación.
+                <Info size={14} className="ico" aria-hidden="true" /> Si no conocés tu grupo, podés registrarte igual: se completará automáticamente en tu 1ra donación.
               </small>
             )}
           </div>
@@ -273,10 +274,10 @@ export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
               La usamos para avisarte cuando un hospital cercano necesite tu sangre. Podés cambiarla después desde tu perfil.
             </p>
             {ubicacion ? (
-              <span className="badge badge-success">📍 Ubicación cargada</span>
+              <span className="badge badge-success"><MapPin size={14} className="ico" aria-hidden="true" /> Ubicación cargada</span>
             ) : (
               <button type="button" className="btn btn-secondary btn-chico" onClick={handleUsarUbicacion} disabled={buscandoUbicacion}>
-                {buscandoUbicacion ? 'Buscando...' : '📍 Usar mi ubicación actual'}
+                {buscandoUbicacion ? 'Buscando...' : <><MapPin size={16} className="ico" aria-hidden="true" /> Usar mi ubicación actual</>}
               </button>
             )}
             {errorUbicacion && <div className="alert alert-danger" style={{ marginTop: '0.5rem' }}>{errorUbicacion}</div>}

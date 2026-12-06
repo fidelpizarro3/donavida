@@ -4,6 +4,7 @@ import { grupoConFactor } from '../necesidades/textos'
 import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { Esqueleto } from '../comunes/Esqueleto'
 import { LectorQr } from '../carne/LectorQr'
+import { ScanLine, Check, CalendarX } from 'lucide-react'
 
 // "Donó 3 veces con DonaVida" (en la ficha del carné escaneado)
 function vecesQueDono(total) {
@@ -116,7 +117,7 @@ export function TurnosDelDia({ token, apiUrl }) {
       >
         {escaneado && (
           <div className="turno-escaneado-titulo">
-            <span>📷 Carné escaneado · turno de hoy</span>
+            <span><ScanLine size={16} className="ico" aria-hidden="true" /> Carné escaneado · turno de hoy</span>
             <button type="button" className="turno-escaneado-cerrar" onClick={() => setFicha(null)} aria-label="Cerrar la ficha">×</button>
           </div>
         )}
@@ -135,7 +136,7 @@ export function TurnosDelDia({ token, apiUrl }) {
         {turno.estado === 'reservado' && registrable && registrando !== turno.idTurno && (
           <div className="necesidad-acciones">
             <button type="button" className="btn btn-primary btn-chico" onClick={() => abrirRegistro(turno)} disabled={ocupado}>
-              ✓ Donó
+              <Check size={16} className="ico" aria-hidden="true" /> Donó
             </button>
             <button type="button" className="btn btn-secondary btn-chico" onClick={() => registrar(turno, 'rechazada')} disabled={ocupado}>
               No apto en el control
@@ -210,7 +211,7 @@ export function TurnosDelDia({ token, apiUrl }) {
             onClick={() => setLectorAbierto((abierto) => !abierto)}
             aria-expanded={lectorAbierto}
           >
-            {lectorAbierto ? 'Cerrar el lector' : '📷 Escanear carné'}
+            {lectorAbierto ? 'Cerrar el lector' : <><ScanLine size={16} className="ico" aria-hidden="true" /> Escanear carné</>}
           </button>
         </div>
       </div>
@@ -231,7 +232,7 @@ export function TurnosDelDia({ token, apiUrl }) {
       {cargando && <Esqueleto />}
       {!cargando && turnos.length === 0 && (
         <div className="vacio">
-          <span aria-hidden="true">🩸</span>
+          <CalendarX size={28} aria-hidden="true" />
           <p>No hay turnos reservados para este día.</p>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { pedirUbicacion } from './ubicacion'
+import { MapPin } from 'lucide-react'
 
 const CANALES = [
   { campo: 'avisoPush', texto: 'Al celular', detalle: 'para los casos urgentes' },
@@ -51,14 +52,14 @@ export function UbicacionYAvisos({ perfil, guardar }) {
 
       <div className="avisos-push">
         {tieneUbicacion ? (
-          <p>📍 <strong>Ubicación cargada.</strong> Te avisamos cuando un hospital cercano te necesite.</p>
+          <p><MapPin size={16} className="ico" aria-hidden="true" /> <strong>Ubicación cargada.</strong> Te avisamos cuando un hospital cercano te necesite.</p>
         ) : (
           <p>
             <strong>Todavía no cargaste tu ubicación.</strong> Sin ella no podemos avisarte cuando un hospital cercano necesite tu sangre.
           </p>
         )}
         <button type="button" className="btn btn-secondary btn-chico" onClick={handleUbicacion} disabled={ocupado}>
-          {tieneUbicacion ? 'Actualizar con mi ubicación actual' : '📍 Usar mi ubicación actual'}
+          {tieneUbicacion ? 'Actualizar con mi ubicación actual' : <><MapPin size={16} className="ico" aria-hidden="true" /> Usar mi ubicación actual</>}
         </button>
       </div>
       {errorUbicacion && <div className="alert alert-danger">{errorUbicacion}</div>}

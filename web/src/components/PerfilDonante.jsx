@@ -7,8 +7,19 @@ import { HistorialDonante } from './agenda/HistorialDonante'
 import { AvisoFlotante } from './comunes/AvisoFlotante'
 import { DeclararGrupo } from './DeclararGrupo'
 import { CarneDonante } from './carne/CarneDonante'
+import { Esqueleto } from './comunes/Esqueleto'
+import { grupoConFactor } from './necesidades/textos'
+import { House, IdCard, History, UserRound, LogOut, PauseCircle } from 'lucide-react'
 
 const SIN_CONEXION = 'Estás sin conexión. Cuando vuelva, vas a ver tu perfil completo.'
+
+// Secciones del perfil: en el celular son la barra de abajo
+const SECCIONES = [
+  { id: 'inicio', texto: 'Inicio', icono: House },
+  { id: 'carne', texto: 'Carné', icono: IdCard },
+  { id: 'historial', texto: 'Historial', icono: History },
+  { id: 'perfil', texto: 'Perfil', icono: UserRound },
+]
 
 function obtenerFechaHoy() {
   const ahora = new Date()
@@ -29,6 +40,12 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
   const [alertasRespondidas, setAlertasRespondidas] = useState(0)
   // Cambia cuando reserva, cambia o cancela el turno: el carné vuelve a pedir el QR (TAREA-18)
   const [turnoCambios, setTurnoCambios] = useState(0)
+  const [seccion, setSeccion] = useState('inicio')
+
+  const elegir = (id) => {
+    setSeccion(id)
+    window.scrollTo({ top: 0 })
+  }
 
   // Estados locales editables
   const [horaDesde, setHoraDesde] = useState('')
@@ -189,7 +206,7 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
   }
 
   if (cargando) {
-    return <div className="card"><p>Cargando perfil del donante...</p></div>
+    return <Esqueleto filas={4} />
   }
 
   if (error && !perfil) {
@@ -199,7 +216,7 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
         <div className="card">
           <div className={`alert ${sinConexion ? 'alert-warning' : 'alert-danger'}`}>{error}</div>
           <button type="button" className="btn btn-secondary" onClick={onCerrarSesion}>
-            Cerrar Sesión
+            Cerrar sesión
           </button>
         </div>
         {/* TAREA-18: sin conexión se sigue viendo el carné (la copia guardada en este dispositivo) */}
@@ -212,163 +229,190 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
   const alertasPausadas = Boolean(perfil?.alertasPausadasHasta && perfil.alertasPausadasHasta >= hoy)
 
   return (
-    <div>
+    <div className="donante">
       <AvisoFlotante mensaje={mensaje} onCerrar={() => setMensaje(null)} />
+
+      <header className="donante-cabecera">
+        <span className={`grupo-chip ${perfil.grupoSanguineo ? '' : 'grupo-chip-vacio'}`} aria-label="Grupo sanguíneo">
+          {perfil.grupoSanguineo ? grupoConFactor(perfil.grupoSanguineo, perfil.factorRh) : '?'}
+        </span>
+        <div className="donante-saludo">
+          <span>Hola,</span>
+          <h1>{perfil.nombre} {perfil.apellido}</h1>
+        </div>
+        <button type="button" className="boton-icono" onClick={onCerrarSesion} aria-label="Cerrar sesión" title="Cerrar sesión">
+          <LogOut size={18} />
+        </button>
+      </header>
+
+      {/* En la computadora son pestañas arriba; en el celular, una barra fija abajo (como una app) */}
+      <nav className="donante-nav" aria-label="Secciones">
+        {SECCIONES.map(({ id, texto, icono: Icono }) => (
+          <button
+            key={id}
+            type="button"
+            className={`donante-nav-item ${seccion === id ? 'activo' : ''}`}
+            aria-current={seccion === id ? 'page' : undefined}
+            onClick={() => elegir(id)}
+          >
+            <Icono size={20} aria-hidden="true" />
+            <span>{texto}</span>
+          </button>
+        ))}
+      </nav>
+
       {error && <div className="alert alert-danger">{error}</div>}
 
-      {/* Tarjeta de Datos Personales */}
-      <div className="card">
-        <div className="card-title">
-          <div>
-            <h2 style={{ margin: 0 }}>{perfil.nombre} {perfil.apellido}</h2>
-            <small style={{ color: 'var(--text-muted)' }}>{perfil.email}</small>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onCerrarSesion}>
-            Cerrar Sesión
-          </button>
-        </div>
-
-        <div className="form-grid" style={{ marginTop: '1rem' }}>
-          <div>
-            <label>Documento (DNI)</label>
-            <div><strong>{perfil.documento}</strong></div>
-          </div>
-          <div>
-            <label>Fecha de Nacimiento</label>
-            <div><strong>{perfil.fechaNacimiento}</strong></div>
-          </div>
-          <div>
-            <label>Sexo</label>
-            <div><strong style={{ textTransform: 'capitalize' }}>{perfil.sexo}</strong></div>
-          </div>
-
-          {/* Criterio 1: Visualización del grupo sanguíneo */}
-          <div>
-            <label>Grupo y Factor Sanguíneo</label>
-            <div style={{ marginTop: '0.25rem' }}>
-              {perfil.grupoSanguineo ? (
-                <span className="badge badge-success" style={{ fontSize: '0.95rem' }}>
-                  {perfil.grupoSanguineo} {perfil.factorRh === 'positivo' ? '(+)' : '(-)'}
-                </span>
-              ) : (
-                <>
-                  <span className="badge badge-warning" style={{ fontSize: '0.85rem' }}>
-                    Pendiente (se completa en tu 1ra donación)
-                  </span>
-                  {/* Si no lo sabía al registrarse, lo puede declarar una sola vez */}
-                  <DeclararGrupo guardar={guardarPerfil} />
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      {seccion === 'inicio' && (
+        <>
+          {/* TAREA-11: alertas de las instituciones que lo convocaron */}
+          <MisAlertas token={token} apiUrl={apiUrl} onRespondida={() => setAlertasRespondidas((n) => n + 1)} />
+          <TurnoDonante
+            token={token}
+            apiUrl={apiUrl}
+            actualizar={alertasRespondidas}
+            onCambio={() => setTurnoCambios((n) => n + 1)}
+          />
+          {/* TAREA-3: habilitación para donar y cuestionario de aptitud */}
+          <AptitudDonante token={token} apiUrl={apiUrl} idDonante={perfil.idDonante} />
+        </>
+      )}
 
       {/* TAREA-18: carné digital con el QR del próximo turno */}
-      <CarneDonante token={token} apiUrl={apiUrl} idUsuario={perfil.idUsuario} actualizar={turnoCambios} />
-
-      {/* TAREA-11: alertas de las instituciones que lo convocaron */}
-      <MisAlertas token={token} apiUrl={apiUrl} onRespondida={() => setAlertasRespondidas((n) => n + 1)} />
-      <TurnoDonante
-        token={token}
-        apiUrl={apiUrl}
-        actualizar={alertasRespondidas}
-        onCambio={() => setTurnoCambios((n) => n + 1)}
-      />
+      {seccion === 'carne' && (
+        <CarneDonante token={token} apiUrl={apiUrl} idUsuario={perfil.idUsuario} actualizar={turnoCambios} />
+      )}
 
       {/* DV-11: dónde donó, cuándo y desde qué fecha puede volver */}
-      <HistorialDonante token={token} apiUrl={apiUrl} actualizar={alertasRespondidas} />
+      {seccion === 'historial' && (
+        <HistorialDonante token={token} apiUrl={apiUrl} actualizar={alertasRespondidas} />
+      )}
 
-      {/* TAREA-3: habilitación para donar y cuestionario de aptitud */}
-      <AptitudDonante token={token} apiUrl={apiUrl} idDonante={perfil.idDonante} />
-
-      {/* Ubicación y canales de aviso (los usan la convocatoria y las alertas) */}
-      <UbicacionYAvisos perfil={perfil} guardar={guardarPerfil} />
-
-      {/* Criterio 2: Horarios preferidos de contacto */}
-      <div className="card">
-        <h3 className="card-title">
-          <span>Horarios Preferidos de Contacto</span>
-        </h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 0 }}>
-          Definí la franja horaria en la que preferís que los centros y hospitales se comuniquen con vos.
-        </p>
-
-        <form onSubmit={handleGuardarHorarios}>
-          <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="perfil-hdesde">Desde</label>
-              <input
-                id="perfil-hdesde"
-                type="time"
-                value={horaDesde}
-                onChange={(e) => setHoraDesde(e.target.value)}
-              />
-            </div>
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label htmlFor="perfil-hhasta">Hasta</label>
-              <input
-                id="perfil-hhasta"
-                type="time"
-                value={horaHasta}
-                onChange={(e) => setHoraHasta(e.target.value)}
-              />
-            </div>
-
-            <button type="submit" className="btn btn-primary" disabled={guardandoHorarios}>
-              {guardandoHorarios ? 'Guardando...' : 'Guardar Horarios'}
-            </button>
+      {seccion === 'perfil' && (
+        <>
+          <div className="card">
+            <h3 className="card-title">Datos personales</h3>
+            <dl className="datos-lista">
+              <div>
+                <dt>Email</dt>
+                <dd>{perfil.email}</dd>
+              </div>
+              <div>
+                <dt>Documento</dt>
+                <dd>{perfil.documento}</dd>
+              </div>
+              <div>
+                <dt>Fecha de nacimiento</dt>
+                <dd>{perfil.fechaNacimiento}</dd>
+              </div>
+              <div>
+                <dt>Sexo</dt>
+                <dd className="capitalizado">{perfil.sexo}</dd>
+              </div>
+              {/* Criterio 1: Visualización del grupo sanguíneo */}
+              <div>
+                <dt>Grupo y factor</dt>
+                <dd>
+                  {perfil.grupoSanguineo ? (
+                    <span className="badge badge-success">
+                      {grupoConFactor(perfil.grupoSanguineo, perfil.factorRh)}
+                    </span>
+                  ) : (
+                    <span className="badge badge-warning">Se confirma en tu primera donación</span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {/* Si no lo sabía al registrarse, lo puede declarar una sola vez */}
+            {!perfil.grupoSanguineo && <DeclararGrupo guardar={guardarPerfil} />}
           </div>
-        </form>
-      </div>
 
-      {/* Criterio 3: Pausar alertas por un tiempo */}
-      <div className="card">
-        <h3 className="card-title">
-          <span>Pausa de Alertas y Convocatorias</span>
-        </h3>
-        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 0 }}>
-          Podés pausar la recepción de alertas si estás de viaje, convaleciente o temporalmente no disponible para donar.
-        </p>
+          {/* Ubicación y canales de aviso (los usan la convocatoria y las alertas) */}
+          <UbicacionYAvisos perfil={perfil} guardar={guardarPerfil} />
 
-        {alertasPausadas ? (
-          <div className="alert alert-warning" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-            <div>
-              <strong>⏸️ Tus alertas están pausadas</strong> hasta el{' '}
-              <strong>{perfil.alertasPausadasHasta}</strong>. Durante este período no recibirás avisos.
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={handleReanudarAlertas}
-              disabled={guardandoAlertas}
-            >
-              {guardandoAlertas ? 'Reanudando...' : 'Reanudar Alertas Ahora'}
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={handlePausarAlertas}>
-            <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="perfil-pausa">Pausar alertas hasta</label>
+          {/* Criterio 2: Horarios preferidos de contacto */}
+          <div className="card">
+            <h3 className="card-title">Horarios de contacto</h3>
+            <p className="texto-ayuda">
+              La franja horaria en la que preferís que los hospitales se comuniquen con vos.
+            </p>
+
+            <form onSubmit={handleGuardarHorarios} className="fila-formulario">
+              <div className="form-group">
+                <label htmlFor="perfil-hdesde">Desde</label>
                 <input
-                  id="perfil-pausa"
-                  type="date"
-                  required
-                  min={hoy}
-                  value={fechaPausa}
-                  onChange={(e) => setFechaPausa(e.target.value)}
+                  id="perfil-hdesde"
+                  type="time"
+                  value={horaDesde}
+                  onChange={(e) => setHoraDesde(e.target.value)}
                 />
               </div>
 
-              <button type="submit" className="btn btn-secondary" disabled={guardandoAlertas || !fechaPausa}>
-                {guardandoAlertas ? 'Guardando...' : 'Pausar Alertas'}
+              <div className="form-group">
+                <label htmlFor="perfil-hhasta">Hasta</label>
+                <input
+                  id="perfil-hhasta"
+                  type="time"
+                  value={horaHasta}
+                  onChange={(e) => setHoraHasta(e.target.value)}
+                />
+              </div>
+
+              <button type="submit" className="btn btn-primary" disabled={guardandoHorarios}>
+                {guardandoHorarios ? 'Guardando...' : 'Guardar horarios'}
               </button>
-            </div>
-          </form>
-        )}
-      </div>
+            </form>
+          </div>
+
+          {/* Criterio 3: Pausar alertas por un tiempo */}
+          <div className="card">
+            <h3 className="card-title">Pausa de alertas</h3>
+            <p className="texto-ayuda">
+              Si estás de viaje o no podés donar por un tiempo, pausá los avisos hasta una fecha.
+            </p>
+
+            {alertasPausadas ? (
+              <div className="alert alert-warning alerta-con-accion">
+                <div>
+                  <PauseCircle size={16} className="ico" aria-hidden="true" />{' '}
+                  <strong>Tus alertas están pausadas</strong> hasta el{' '}
+                  <strong>{perfil.alertasPausadasHasta}</strong>. Durante este período no recibís avisos.
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-chico"
+                  onClick={handleReanudarAlertas}
+                  disabled={guardandoAlertas}
+                >
+                  {guardandoAlertas ? 'Reanudando...' : 'Reanudar ahora'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handlePausarAlertas} className="fila-formulario">
+                <div className="form-group">
+                  <label htmlFor="perfil-pausa">Pausar hasta</label>
+                  <input
+                    id="perfil-pausa"
+                    type="date"
+                    required
+                    min={hoy}
+                    value={fechaPausa}
+                    onChange={(e) => setFechaPausa(e.target.value)}
+                  />
+                </div>
+
+                <button type="submit" className="btn btn-secondary" disabled={guardandoAlertas || !fechaPausa}>
+                  {guardandoAlertas ? 'Guardando...' : 'Pausar alertas'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <button type="button" className="btn btn-secondary btn-bloque" onClick={onCerrarSesion}>
+            <LogOut size={16} aria-hidden="true" /> Cerrar sesión
+          </button>
+        </>
+      )}
     </div>
   )
 }

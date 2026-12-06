@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { partesDeFecha, hoy } from './textos'
 import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { Esqueleto } from '../comunes/Esqueleto'
+import { CalendarDays } from 'lucide-react'
 
 // TAREA-10 en el front, lado del hospital: abrir franjas de atención y ver cuánto cupo les queda.
 // Una franja es un rango de atención con capacidad ("martes 8 a 11, 12 lugares"), no un turno a minuto.
@@ -109,7 +110,7 @@ export function AgendaInstitucion({ token, apiUrl }) {
       {cargando && <Esqueleto />}
       {!cargando && franjas.length === 0 && (
         <div className="vacio">
-          <span aria-hidden="true">🗓️</span>
+          <CalendarDays size={28} aria-hidden="true" />
           <p>Todavía no cargaste ninguna franja. Sin agenda, la convocatoria usa como cupo las unidades que faltan.</p>
         </div>
       )}

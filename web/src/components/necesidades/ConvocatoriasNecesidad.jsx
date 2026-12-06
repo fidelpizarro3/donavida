@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { fechaLegible, avisamosQueNoVayan } from './textos'
+import { Megaphone } from 'lucide-react'
 
 const personas = (cantidad) => `${cantidad} ${cantidad === 1 ? 'persona' : 'personas'}`
 
@@ -65,7 +66,7 @@ function UnaConvocatoria({ convocatoria: c, necesidad, titulo, onMantenerAbierta
     return (
       <div className="cierre-convocatoria">
         <p>
-          📣 <strong>{titulo} abierta</strong> para reponer stock: los avisados todavía pueden ir hasta el {fechaLegible(necesidad.fechaLimite)}.
+          <Megaphone size={16} className="ico" aria-hidden="true" /> <strong>{titulo} abierta</strong> para reponer stock: los avisados todavía pueden ir hasta el {fechaLegible(necesidad.fechaLimite)}.
           {conTurno > 0 && <small className="texto-chico">{personas(conTurno)} con turno reservado.</small>}
         </p>
         {!paso && (

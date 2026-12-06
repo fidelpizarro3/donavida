@@ -9,6 +9,7 @@ import { PanelInstitucion } from './components/PanelInstitucion'
 import { RegistroInstitucion } from './components/instituciones/RegistroInstitucion'
 import { PanelAdmin } from './components/admin/PanelAdmin'
 import { borrarCarnesGuardados } from './components/carne/textos'
+import { Check } from 'lucide-react'
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000'
 
 const PASOS_ALTA = ['Tus datos', 'Activar cuenta', 'Iniciar sesión']
@@ -19,7 +20,7 @@ function PasosAlta({ actual }) {
     <ol className="pasos-alta">
       {PASOS_ALTA.map((paso, i) => (
         <li key={paso} className={i < actual ? 'hecho' : i === actual ? 'actual' : ''}>
-          <span className="pasos-alta-numero">{i < actual ? '✓' : i + 1}</span>
+          <span className="pasos-alta-numero">{i < actual ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : i + 1}</span>
           {paso}
         </li>
       ))}
@@ -59,6 +60,24 @@ export default function App() {
       .then((data) => setEstadoApi(data.ok ? 'conectada' : 'error'))
       .catch(() => setEstadoApi('desconectada'))
   }, [])
+
+  // Sesión guardada vencida o inválida (otra clave del servidor, usuario borrado): se cierra sola
+  // en vez de dejar todas las pantallas mostrando "Token inválido".
+  // Sin conexión el fetch falla y la sesión se mantiene (el carné se puede ver offline).
+  useEffect(() => {
+    if (!token) return
+    fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => {
+        if (res.status !== 401 && res.status !== 404) return
+        localStorage.removeItem('donavida_token')
+        localStorage.removeItem('donavida_usuario')
+        setToken('')
+        setUsuario(null)
+        setVieneDelAlta(false)
+        setVista('login')
+      })
+      .catch(() => {})
+  }, [token])
 
   const irA = (nuevaVista) => {
     setVista(nuevaVista)
@@ -108,10 +127,11 @@ export default function App() {
   // Ancho de la página: el hospital y el admin trabajan desde la computadora y ven mucha información junta
   // (tablas, gráficos, siete pestañas): usan casi toda la pantalla. El donante usa el celular. Login y alta, angostos.
   let claseAncho = 'container-angosto'
-  if (vista === 'perfil') claseAncho = esDonante ? '' : 'container-ancho'
+  if (vista === 'perfil') claseAncho = esDonante ? 'container-donante' : 'container-panel'
+  const enPanel = vista === 'perfil' && token && !esDonante
 
   return (
-    <div className="app">
+    <div className={`app ${enPanel ? 'app-panel' : ''}`}>
       <header className="barra">
         <button type="button" className="brand" onClick={() => irA(token ? 'perfil' : 'inicio')}>
           <Logo />
@@ -135,12 +155,6 @@ export default function App() {
           </nav>
         )}
 
-        {token && usuario && (
-          <div className="barra-usuario">
-            <span className="avatar" aria-hidden="true">{usuario.nombre?.[0]?.toUpperCase()}</span>
-            <span className="barra-usuario-nombre">{usuario.nombre} {usuario.apellido}</span>
-          </div>
-        )}
       </header>
 
       {vista === 'inicio' && !token && (
@@ -218,10 +232,13 @@ export default function App() {
 
       <footer className="pie">
         <span>DonaVida · Grupo Código Rojo</span>
-        <span className="estado-api">
-          <span className={`punto ${estadoApi === 'conectada' ? 'ok' : 'error'}`} />
-          API {estadoApi}
-        </span>
+        {/* El estado de la API solo interesa mientras se desarrolla */}
+        {import.meta.env.DEV && (
+          <span className="estado-api">
+            <span className={`punto ${estadoApi === 'conectada' ? 'ok' : 'error'}`} />
+            API {estadoApi}
+          </span>
+        )}
       </footer>
     </div>
   )

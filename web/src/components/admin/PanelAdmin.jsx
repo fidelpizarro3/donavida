@@ -4,6 +4,24 @@ import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { Esqueleto } from '../comunes/Esqueleto'
 import { StockDemanda } from '../panel/StockDemanda'
 import { Estadisticas } from '../estadisticas/Estadisticas'
+import { PanelLateral } from '../comunes/PanelLateral'
+import { Building2, ChartColumn, TrendingUp } from 'lucide-react'
+
+const SECCIONES = [
+  {
+    grupo: 'Gestión',
+    items: [
+      { id: 'instituciones', texto: 'Instituciones', icono: Building2, descripcion: 'Revisá las solicitudes de alta y el estado de cada institución de la red.' },
+    ],
+  },
+  {
+    grupo: 'Red',
+    items: [
+      { id: 'demanda', texto: 'Stock y demanda', icono: ChartColumn, descripcion: 'Stock contra demanda, sumando todas las instituciones.' },
+      { id: 'estadisticas', texto: 'Estadísticas', icono: TrendingUp, descripcion: 'Convocatorias y donaciones de toda la red.' },
+    ],
+  },
+]
 
 // Filtros del listado: cada uno se manda como ?estado= (vacío = todas)
 const FILTROS = [
@@ -18,6 +36,7 @@ const FILTROS = [
 // Mismo patrón que DatosInstitucion: pedir() para hablar con la API, "version" para recargar.
 export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
   const [instituciones, setInstituciones] = useState([])
+  const [seccion, setSeccion] = useState('instituciones')
   const [filtro, setFiltro] = useState('pendiente')
   const [cargando, setCargando] = useState(true)
   const [ocupado, setOcupado] = useState(false)
@@ -85,19 +104,18 @@ export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
     )
 
   return (
-    <>
-      <div className="card panel-cabecera">
-        <div className="card-title" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 style={{ margin: 0 }}>Panel de administración</h2>
-            <small className="texto-suave">{usuario.nombre} {usuario.apellido} · {usuario.email}</small>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onCerrarSesion}>
-            Cerrar sesión
-          </button>
-        </div>
-
-        <nav className="pestanas" role="tablist">
+    <PanelLateral
+      rol="Administración"
+      titulo="Red DonaVida"
+      usuario={usuario}
+      secciones={SECCIONES}
+      activa={seccion}
+      onElegir={(id) => { setSeccion(id); window.scrollTo({ top: 0 }) }}
+      onCerrarSesion={onCerrarSesion}
+    >
+      {seccion === 'instituciones' && (
+      <section className="card">
+        <nav className="pestanas pestanas-filtro" role="tablist" aria-label="Filtrar por estado">
           {FILTROS.map(({ estado, texto }) => (
             <button
               key={texto}
@@ -111,10 +129,6 @@ export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
             </button>
           ))}
         </nav>
-      </div>
-
-      <section className="card">
-        <h3 style={{ margin: 0 }}>Instituciones</h3>
 
         <AvisoFlotante mensaje={mensaje} onCerrar={() => setMensaje(null)} />
         {error && <div className="alert alert-danger">{error}</div>}
@@ -123,7 +137,7 @@ export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
 
         {!cargando && instituciones.length === 0 && (
           <div className="vacio">
-            <span aria-hidden="true">🏥</span>
+            <Building2 size={28} aria-hidden="true" />
             <p>{filtro === 'pendiente' ? 'No hay instituciones esperando aprobación.' : 'No hay instituciones en este estado.'}</p>
           </div>
         )}
@@ -143,12 +157,13 @@ export function PanelAdmin({ usuario, token, apiUrl, onCerrarSesion }) {
           </div>
         )}
       </section>
+      )}
 
       {/* TAREA-15: el mismo cuadro de stock contra demanda, sumando toda la red */}
-      <StockDemanda token={token} apiUrl={apiUrl} esAdmin />
+      {seccion === 'demanda' && <StockDemanda token={token} apiUrl={apiUrl} esAdmin />}
 
       {/* TAREA-19: las mismas estadísticas que ve cada institución, sumando toda la red */}
-      <Estadisticas token={token} apiUrl={apiUrl} esAdmin />
-    </>
+      {seccion === 'estadisticas' && <Estadisticas token={token} apiUrl={apiUrl} esAdmin />}
+    </PanelLateral>
   )
 }

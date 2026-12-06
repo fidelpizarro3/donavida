@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { Check, X } from 'lucide-react'
 
 const DURACION_MS = 5000
 
@@ -22,9 +23,9 @@ export function AvisoFlotante({ mensaje, onCerrar }) {
   if (!mensaje) return null
   return (
     <div className="toast" role="status" key={mensaje}>
-      <span className="toast-icono" aria-hidden="true">✓</span>
+      <span className="toast-icono" aria-hidden="true"><Check size={14} strokeWidth={3} /></span>
       <span>{mensaje}</span>
-      <button type="button" className="toast-cerrar" onClick={() => cerrar.current()} aria-label="Cerrar aviso">×</button>
+      <button type="button" className="toast-cerrar" onClick={() => cerrar.current()} aria-label="Cerrar aviso"><X size={16} /></button>
     </div>
   )
 }
