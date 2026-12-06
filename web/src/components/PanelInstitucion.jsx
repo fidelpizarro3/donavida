@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { Droplet, CalendarDays, Package, ArrowLeftRight, ChartColumn, TrendingUp, Building2 } from 'lucide-react'
 import { NecesidadesInstitucion } from './necesidades/NecesidadesInstitucion'
 import { DatosInstitucion } from './instituciones/DatosInstitucion'
 import { StockInstitucion } from './stock/StockInstitucion'
@@ -7,8 +8,9 @@ import { TurnosDelDia } from './agenda/TurnosDelDia'
 import { StockDemanda } from './panel/StockDemanda'
 import { TransferenciasInstitucion } from './transferencias/TransferenciasInstitucion'
 import { Estadisticas } from './estadisticas/Estadisticas'
+import { PanelLateral } from './comunes/PanelLateral'
 
-// Panel del usuario de una institución (hospital o banco de sangre), organizado en pestañas.
+// Panel del usuario de una institución (hospital o banco de sangre), organizado en secciones.
 // Cada funcionalidad de la institución suma acá su sección:
 //   - TAREA-4 y 8: necesidades de sangre y convocatoria de donantes
 //   - TAREA-10 y DV-11: agenda de atención y registro de las donaciones
@@ -17,18 +19,33 @@ import { Estadisticas } from './estadisticas/Estadisticas'
 //   - TAREA-12: transferencias de unidades entre instituciones
 //   - TAREA-19: estadísticas de convocatorias y donaciones
 //   - TAREA-1: datos y estado de la institución
-const PESTANAS = [
-  { id: 'necesidades', texto: 'Necesidades', icono: '🩸' },
-  { id: 'agenda', texto: 'Agenda y turnos', icono: '🗓️' },
-  { id: 'stock', texto: 'Stock', icono: '📦' },
-  { id: 'demanda', texto: 'Stock y demanda', icono: '📊' },
-  { id: 'transferencias', texto: 'Transferencias', icono: '🔄' },
-  { id: 'estadisticas', texto: 'Estadísticas', icono: '📈' },
-  { id: 'institucion', texto: 'Mi institución', icono: '🏥' },
+const SECCIONES = [
+  {
+    grupo: 'Operación',
+    items: [
+      { id: 'necesidades', texto: 'Necesidades', icono: Droplet, descripcion: 'Publicá pedidos de sangre y seguí cuánto falta cubrir.' },
+      { id: 'agenda', texto: 'Agenda y turnos', icono: CalendarDays, descripcion: 'Turnos del día, registro de donaciones y franjas de atención.' },
+      { id: 'stock', texto: 'Stock', icono: Package, descripcion: 'Unidades disponibles, reservadas y próximas a vencer.' },
+      { id: 'transferencias', texto: 'Transferencias', icono: ArrowLeftRight, descripcion: 'Pedidos de unidades entre instituciones de la red.' },
+    ],
+  },
+  {
+    grupo: 'Análisis',
+    items: [
+      { id: 'demanda', texto: 'Stock y demanda', icono: ChartColumn, descripcion: 'El stock de cada grupo comparado con la demanda abierta.' },
+      { id: 'estadisticas', texto: 'Estadísticas', icono: TrendingUp, descripcion: 'Resultados de las convocatorias y donaciones.' },
+    ],
+  },
+  {
+    grupo: 'Cuenta',
+    items: [
+      { id: 'institucion', texto: 'Mi institución', icono: Building2, descripcion: 'Datos, ubicación y estado de la institución.' },
+    ],
+  },
 ]
 
 export function PanelInstitucion({ usuario, token, apiUrl, onCerrarSesion }) {
-  // La última pestaña abierta queda guardada: al recargar la página se vuelve ahí
+  // La última sección abierta queda guardada: al recargar la página se vuelve ahí
   const [pestana, setPestana] = useState(() => {
     try {
       return localStorage.getItem('donavida_pestana') || 'necesidades'
@@ -36,45 +53,39 @@ export function PanelInstitucion({ usuario, token, apiUrl, onCerrarSesion }) {
       return 'necesidades'
     }
   })
+  const [nombreInstitucion, setNombreInstitucion] = useState('')
+
+  useEffect(() => {
+    let activo = true
+    fetch(`${apiUrl}/api/instituciones/mis-instituciones`, { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((lista) => { if (activo && lista[0]) setNombreInstitucion(lista[0].nombre) })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [apiUrl, token])
 
   const elegir = (id) => {
     setPestana(id)
+    window.scrollTo({ top: 0 })
     try {
       localStorage.setItem('donavida_pestana', id)
     } catch {
-      // Sin almacenamiento: solo no se recuerda la pestaña
+      // Sin almacenamiento: solo no se recuerda la sección
     }
   }
 
   return (
-    <>
-      <div className="card panel-cabecera">
-        <div className="card-title" style={{ marginBottom: 0 }}>
-          <div>
-            <h2 style={{ margin: 0 }}>Panel de la institución</h2>
-            <small className="texto-suave">{usuario.nombre} {usuario.apellido} · {usuario.email}</small>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={onCerrarSesion}>
-            Cerrar sesión
-          </button>
-        </div>
-
-        <nav className="pestanas" role="tablist">
-          {PESTANAS.map(({ id, texto, icono }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={pestana === id}
-              className={`pestana ${pestana === id ? 'activa' : ''}`}
-              onClick={() => elegir(id)}
-            >
-              <span aria-hidden="true">{icono}</span> {texto}
-            </button>
-          ))}
-        </nav>
-      </div>
-
+    <PanelLateral
+      rol="Institución"
+      titulo={nombreInstitucion || 'Mi institución'}
+      usuario={usuario}
+      secciones={SECCIONES}
+      activa={pestana}
+      onElegir={elegir}
+      onCerrarSesion={onCerrarSesion}
+    >
       {pestana === 'necesidades' && <NecesidadesInstitucion token={token} apiUrl={apiUrl} />}
       {pestana === 'agenda' && (
         <>
@@ -87,6 +98,6 @@ export function PanelInstitucion({ usuario, token, apiUrl, onCerrarSesion }) {
       {pestana === 'transferencias' && <TransferenciasInstitucion token={token} apiUrl={apiUrl} />}
       {pestana === 'estadisticas' && <Estadisticas token={token} apiUrl={apiUrl} />}
       {pestana === 'institucion' && <DatosInstitucion token={token} apiUrl={apiUrl} />}
-    </>
+    </PanelLateral>
   )
 }

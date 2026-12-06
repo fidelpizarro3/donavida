@@ -5,6 +5,7 @@ import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { dibujarQr } from './qr'
 import { agruparCodigo, claveCarne } from './textos'
 import { compartirTarjeta, puedeCompartirImagenes } from './tarjetaCompartir'
+import { CalendarDays, MapPin, CircleCheck } from 'lucide-react'
 
 // "2026-11-24T18:30:00Z" → "24/11 a las 15:30" (cuándo se guardó la copia sin conexión)
 function cuandoSeGuardo(momento) {
@@ -144,7 +145,7 @@ export function CarneDonante({ token, apiUrl, idUsuario, actualizar = 0 }) {
         </div>
         <div className={`carne-dato ${habilitado ? 'carne-dato-ok' : ''}`}>
           {habilitado ? (
-            <><strong>✓ Podés donar</strong><span>Te avisamos cuando un hospital cercano te necesite</span></>
+            <><strong><CircleCheck size={16} className="ico" aria-hidden="true" /> Podés donar</strong><span>Te avisamos cuando un hospital cercano te necesite</span></>
           ) : aptoDesde ? (
             <><strong>Desde el {fechaLegible(aptoDesde)}</strong><span>podés volver a donar</span></>
           ) : (
@@ -163,8 +164,8 @@ export function CarneDonante({ token, apiUrl, idUsuario, actualizar = 0 }) {
           <div className="carne-qr-datos">
             <strong>Mostrá este QR en el hospital</strong>
             <span className="texto-suave">Lo escanean y aparecen tu ficha y tu turno, sin buscarte a mano.</span>
-            <span>🗓️ {fechaLarga(proximoTurno.fecha)}, de {proximoTurno.horaInicio} a {proximoTurno.horaFin}</span>
-            {proximoTurno.institucion && <span>📍 {proximoTurno.institucion.nombre}</span>}
+            <span><CalendarDays size={16} className="ico" aria-hidden="true" /> {fechaLarga(proximoTurno.fecha)}, de {proximoTurno.horaInicio} a {proximoTurno.horaFin}</span>
+            {proximoTurno.institucion && <span><MapPin size={16} className="ico" aria-hidden="true" /> {proximoTurno.institucion.nombre}</span>}
             <span className="carne-codigo-fila">
               <code className="carne-codigo">{agruparCodigo(codigo)}</code>
               <button type="button" className="btn-link" onClick={copiarCodigo}>Copiar código</button>

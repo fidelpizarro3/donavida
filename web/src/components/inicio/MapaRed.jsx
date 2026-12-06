@@ -53,11 +53,11 @@ export function MapaRed({ apiUrl }) {
                 <strong>{inst.nombre}</strong>
                 <br />
                 <small>{inst.direccion}</small>
-                {pedidos.length === 0 && <p className="mapa-popup-ok">Sin pedidos abiertos ✓</p>}
+                {pedidos.length === 0 && <p className="mapa-popup-ok">Sin pedidos abiertos</p>}
                 {pedidos.map((n) => (
                   <p key={n.idNecesidad} className="mapa-popup-pedido">
                     <b>{grupoConFactor(n.grupoSanguineo, n.factorRh)}</b> {COMPONENTES[n.componente]} · faltan {n.unidadesFaltantes}
-                    {n.urgencia === 'urgente' && ' · 🚨 urgente'}
+                    {n.urgencia === 'urgente' && ' · urgente'}
                   </p>
                 ))}
               </Popup>

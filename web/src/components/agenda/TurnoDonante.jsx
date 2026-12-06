@@ -3,6 +3,7 @@ import { fechaLegible } from '../necesidades/textos'
 import { partesDeFecha, fechaLarga, enlaceMapa, guardarSinConexion, leerSinConexion } from './textos'
 import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { MapaPunto } from '../comunes/MapaPunto'
+import { MapPin, GlassWater, Utensils, IdCard } from 'lucide-react'
 
 const CLAVE_SIN_CONEXION = 'donavida_proximo_turno'
 
@@ -192,7 +193,7 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
                 <strong>{fechaLarga(turno.fecha)}</strong>
                 <span>De {turno.horaInicio} a {turno.horaFin} · podés llegar en cualquier momento de ese rango</span>
                 {turno.institucion && (
-                  <span>📍 <strong>{turno.institucion.nombre}</strong> · {turno.institucion.direccion}</span>
+                  <span><MapPin size={16} className="ico" aria-hidden="true" /> <strong>{turno.institucion.nombre}</strong> · {turno.institucion.direccion}</span>
                 )}
               </div>
             </div>
@@ -203,9 +204,9 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
             )}
 
             <ul className="consejos">
-              <li>💧 Tomá mucha agua el día anterior</li>
-              <li>🍞 Desayuná liviano (sin grasas)</li>
-              <li>🪪 Llevá tu DNI</li>
+              <li><GlassWater size={16} className="ico" aria-hidden="true" /> Tomá mucha agua el día anterior</li>
+              <li><Utensils size={16} className="ico" aria-hidden="true" /> Desayuná liviano (sin grasas)</li>
+              <li><IdCard size={16} className="ico" aria-hidden="true" /> Llevá tu DNI</li>
             </ul>
 
             {!sinConexion && !modo && (
