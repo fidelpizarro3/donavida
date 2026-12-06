@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react'
-import { Droplet, CalendarDays, Package, ArrowLeftRight, ChartColumn, TrendingUp, Building2 } from 'lucide-react'
+import { Droplet, CalendarDays, Package, ArrowLeftRight, ChartColumn, ChartSpline, TrendingUp, Building2 } from 'lucide-react'
 import { NecesidadesInstitucion } from './necesidades/NecesidadesInstitucion'
 import { DatosInstitucion } from './instituciones/DatosInstitucion'
 import { StockInstitucion } from './stock/StockInstitucion'
 import { AgendaInstitucion } from './agenda/AgendaInstitucion'
 import { TurnosDelDia } from './agenda/TurnosDelDia'
 import { StockDemanda } from './panel/StockDemanda'
+import { Planificacion } from './panel/Planificacion'
 import { TransferenciasInstitucion } from './transferencias/TransferenciasInstitucion'
 import { Estadisticas } from './estadisticas/Estadisticas'
 import { PanelLateral } from './comunes/PanelLateral'
@@ -16,6 +17,7 @@ import { PanelLateral } from './comunes/PanelLateral'
 //   - TAREA-10 y DV-11: agenda de atención y registro de las donaciones
 //   - TAREA-6 y 7: stock de unidades
 //   - TAREA-15: stock contra demanda
+//   - TAREA-16: planificación (proyección de los próximos 6 meses)
 //   - TAREA-12: transferencias de unidades entre instituciones
 //   - TAREA-19: estadísticas de convocatorias y donaciones
 //   - TAREA-1: datos y estado de la institución
@@ -33,6 +35,7 @@ const SECCIONES = [
     grupo: 'Análisis',
     items: [
       { id: 'demanda', texto: 'Stock y demanda', icono: ChartColumn, descripcion: 'El stock de cada grupo comparado con la demanda abierta.' },
+      { id: 'planificacion', texto: 'Planificación', icono: ChartSpline, descripcion: 'Los próximos 6 meses: donaciones, convocatorias, pérdidas y costos.' },
       { id: 'estadisticas', texto: 'Estadísticas', icono: TrendingUp, descripcion: 'Resultados de las convocatorias y donaciones.' },
     ],
   },
@@ -95,6 +98,7 @@ export function PanelInstitucion({ usuario, token, apiUrl, onCerrarSesion }) {
       )}
       {pestana === 'stock' && <StockInstitucion token={token} apiUrl={apiUrl} />}
       {pestana === 'demanda' && <StockDemanda token={token} apiUrl={apiUrl} />}
+      {pestana === 'planificacion' && <Planificacion token={token} apiUrl={apiUrl} />}
       {pestana === 'transferencias' && <TransferenciasInstitucion token={token} apiUrl={apiUrl} />}
       {pestana === 'estadisticas' && <Estadisticas token={token} apiUrl={apiUrl} />}
       {pestana === 'institucion' && <DatosInstitucion token={token} apiUrl={apiUrl} />}
