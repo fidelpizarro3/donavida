@@ -68,8 +68,7 @@ function leerPedido(datos) {
 //   Body (todo opcional): { "componente": "globulos_rojos",
 //                           "grupoSanguineo": "O", "factorRh": "negativo",        ← para ver un solo grupo
 //                           "supuestos": { "crecimientoMensual": 0.02, "escenarioDemanda": 0.1,
-//                                          "bajas": { "2027-01": 0.2 }, "tasaVencimiento": 0.05,
-//                                          "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 } } }
+//                                          "bajas": { "2027-01": 0.2 }, "tasaVencimiento": 0.05 } }
 //   Los porcentajes van como fracción (0.2 = 20 %). Es POST porque los supuestos son un objeto: no guarda nada.
 //   - institución: la suya; admin: la red completa (como el cuadro de stock contra demanda)
 //   La respuesta dice además si la IA está disponible (ia.disponible), para que la pantalla ofrezca usarla

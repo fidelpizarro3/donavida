@@ -7,7 +7,6 @@ import { Esqueleto } from '../comunes/Esqueleto'
 // de "sin stock" del cuadro de stock contra demanda
 const COLORES = { consumo: '#6e1218', donaciones: '#b4232c', otrasFuentes: '#b8b0ae' }
 const GRUPOS = ['O', 'A', 'B', 'AB'].flatMap((g) => ['negativo', 'positivo'].map((f) => `${g}|${f}`))
-const DINERO = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 })
 // Los supuestos quedan guardados en el navegador del planificador: al volver, sigue donde estaba
 const CLAVE_GUARDADA = 'donavida_planificacion'
 
@@ -23,7 +22,6 @@ function paraEditar(supuestos) {
     crecimiento: aPorcentaje(supuestos.crecimientoMensual),
     escenario: aPorcentaje(supuestos.escenarioDemanda),
     bajas: Object.fromEntries(Object.entries(supuestos.bajas).map(([mes, baja]) => [mes, aPorcentaje(baja)])),
-    costos: { ...supuestos.costos },
     vencimiento: supuestos.tasaVencimiento === null ? '' : aPorcentaje(supuestos.tasaVencimiento),
   }
 }
@@ -35,7 +33,6 @@ function paraEnviar(form) {
     crecimientoMensual: numero(form.crecimiento) / 100,
     escenarioDemanda: numero(form.escenario) / 100,
     bajas: Object.fromEntries(Object.entries(form.bajas).map(([mes, baja]) => [mes, numero(baja) / 100])),
-    costos: Object.fromEntries(Object.entries(form.costos).map(([campo, monto]) => [campo, numero(monto)])),
     ...(form.vencimiento !== '' && { tasaVencimiento: numero(form.vencimiento) / 100 }),
   }
 }
@@ -43,7 +40,10 @@ function paraEnviar(form) {
 function leerGuardado() {
   try {
     const guardado = JSON.parse(localStorage.getItem(CLAVE_GUARDADA) || 'null')
-    return guardado?.costos && guardado?.bajas ? guardado : null
+    if (!guardado?.bajas) return null
+    // Las versiones anteriores guardaban también costos: ya no se usan
+    const { costos: _sinUso, ...supuestos } = guardado
+    return supuestos
   } catch {
     return null
   }
@@ -144,7 +144,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
 
   const cambiar = (campo) => (valor) => setForm((actual) => ({ ...actual, [campo]: valor }))
   const cambiarBaja = (mes) => (valor) => setForm((actual) => ({ ...actual, bajas: { ...actual.bajas, [mes]: valor } }))
-  const cambiarCosto = (campo) => (valor) => setForm((actual) => ({ ...actual, costos: { ...actual.costos, [campo]: valor } }))
   const restablecer = () => {
     try {
       localStorage.removeItem(CLAVE_GUARDADA)
@@ -309,15 +308,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
               </div>
             </fieldset>
           )}
-
-          <fieldset className="planificacion-bloque">
-            <legend>Costos en pesos (valores de ejemplo: cargá los de tu institución)</legend>
-            <div className="planificacion-campos">
-              <Campo id="plan-costo-unidad" etiqueta="Por unidad procesada" valor={form.costos.porUnidad} onCambiar={cambiarCosto('porUnidad')} min={0} paso={1000} />
-              <Campo id="plan-costo-vencida" etiqueta="Por unidad vencida" valor={form.costos.porVencida} onCambiar={cambiarCosto('porVencida')} min={0} paso={1000} />
-              <Campo id="plan-costo-convocado" etiqueta="Por persona convocada" valor={form.costos.porConvocado} onCambiar={cambiarCosto('porConvocado')} min={0} paso={100} />
-            </div>
-          </fieldset>
         </>
       )}
 
@@ -334,10 +324,10 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
           </p>
 
           <div className="estadisticas-tarjetas">
+            <Tarjeta titulo="Consumo previsto" valor={datos.total.consumo} detalle="unidades en los próximos 6 meses" />
             <Tarjeta titulo="Donaciones con DonaVida" valor={datos.total.donaciones} detalle={`además llegarían ${datos.total.otrasFuentes} por otras fuentes`} />
             <Tarjeta titulo="Personas a convocar" valor={datos.total.aConvocar} detalle="no todos los convocados donan" />
-            <Tarjeta titulo="Pérdidas por vencimiento" valor={datos.total.perdidas} detalle={DINERO.format(datos.total.perdidas * datos.supuestos.costos.porVencida)} />
-            <Tarjeta titulo="Costo de los 6 meses" valor={DINERO.format(datos.total.costo)} detalle="con los costos de arriba" />
+            <Tarjeta titulo="Pérdidas por vencimiento" valor={datos.total.perdidas} detalle="unidades que se vencerían sin usarse" />
           </div>
 
           {/* Cómo se cubre el consumo de cada mes: lo que llega por otras fuentes y, arriba, lo que hay que conseguir con DonaVida */}
@@ -366,7 +356,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
                   <th className="tabla-numero">Donaciones con DonaVida</th>
                   <th className="tabla-numero">A convocar</th>
                   <th className="tabla-numero">Pérdidas</th>
-                  <th className="tabla-numero">Costo</th>
                 </tr>
               </thead>
               <tbody>
@@ -382,7 +371,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
                     <td className="tabla-numero">{p.donaciones}</td>
                     <td className="tabla-numero">{p.aConvocar}</td>
                     <td className="tabla-numero">{p.perdidas}</td>
-                    <td className="tabla-numero">{DINERO.format(p.costo)}</td>
                   </tr>
                 ))}
                 <tr className="fila-total">
@@ -392,7 +380,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
                   <td className="tabla-numero">{datos.total.donaciones}</td>
                   <td className="tabla-numero">{datos.total.aConvocar}</td>
                   <td className="tabla-numero">{datos.total.perdidas}</td>
-                  <td className="tabla-numero">{DINERO.format(datos.total.costo)}</td>
                 </tr>
               </tbody>
             </table>
@@ -427,7 +414,6 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
               <li><strong>Donaciones con DonaVida</strong> = a recibir − otras fuentes − el stock de hoy que se llega a usar (solo el primer mes).</li>
               <li><strong>A convocar</strong> = donaciones ÷ (de cada 10 convocados, cuántos donan × (1 − la baja de ese mes)), redondeado para arriba.</li>
               <li><strong>Pérdidas</strong> = a recibir × lo que se vence (el primer mes, más el stock de hoy que se vencería sin usarse).</li>
-              <li><strong>Costo</strong> = a recibir × costo por unidad + pérdidas × costo por vencida + convocados × costo por persona.</li>
               <li>
                 Se calcula por grupo sanguíneo y se suma. Simplificaciones (conservadoras): lo que sobra del stock no pasa al
                 mes siguiente, y el crecimiento de la demanda lo cubre DonaVida.

@@ -14,8 +14,6 @@ const { validarSupuestos, armarPeriodos } = require('./planificacion');
 const MODELO_POR_DEFECTO = 'claude-opus-5-5';
 const MAXIMO_POR_HORA = 30; // pedidos a la IA por usuario: cada uno cuesta
 const HORA_MS = 60 * 60 * 1000;
-const COSTOS = { porUnidad: 'por unidad procesada', porVencida: 'por unidad vencida', porConvocado: 'por persona convocada' };
-const DINERO = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
 const NUMERO = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 const porcentaje = (fraccion) => `${NUMERO.format(Math.round(Math.abs(fraccion) * 1000) / 10)} %`;
 const conMayuscula = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
@@ -98,16 +96,10 @@ const ESQUEMA_ESCENARIO = {
       },
     },
     tasaVencimiento: numeroONulo,
-    costos: {
-      type: 'object',
-      properties: { porUnidad: numeroONulo, porVencida: numeroONulo, porConvocado: numeroONulo },
-      required: ['porUnidad', 'porVencida', 'porConvocado'],
-      additionalProperties: false,
-    },
     noEntendido: { type: 'array', items: { type: 'string' } },
     explicacion: { type: 'string' },
   },
-  required: ['crecimientoMensual', 'escenarioDemanda', 'bajas', 'tasaVencimiento', 'costos', 'noEntendido', 'explicacion'],
+  required: ['crecimientoMensual', 'escenarioDemanda', 'bajas', 'tasaVencimiento', 'noEntendido', 'explicacion'],
   additionalProperties: false,
 };
 
@@ -124,7 +116,7 @@ function instruccionesEscenario(periodos) {
     `- bajas: los meses en que espera menos donantes, con la fracción (de 0 a 0.8). Solo estos meses: ${meses}.`,
     '  "En las vacaciones de verano" es enero; "en las de invierno", julio; "en invierno", de junio a agosto (solo los que estén en la lista).',
     '- tasaVencimiento: qué parte de lo que entra se vence, de 0 a 0.5. Solo si lo dice.',
-    '- costos, en pesos: porUnidad (por unidad procesada), porVencida (por unidad vencida), porConvocado (por persona convocada). Solo si los dice.',
+    '- La proyección no maneja plata: si habla de costos o precios, anotalo en noEntendido.',
     '',
     'Reglas:',
     '- Completá solo lo que el planificador dijo: lo demás va en null o en una lista vacía.',
@@ -169,12 +161,6 @@ function aplicarInterpretacion(respuesta, actuales, periodos) {
   if (typeof tasaVencimiento === 'number') {
     probar((s) => ({ ...s, tasaVencimiento }), `Se vence el ${porcentaje(tasaVencimiento)} de lo que entra`);
   }
-  for (const [campo, texto] of Object.entries(COSTOS)) {
-    const monto = respuesta.costos?.[campo];
-    if (typeof monto === 'number') {
-      probar((s) => ({ ...s, costos: { ...s.costos, [campo]: monto } }), `Costo ${texto}: ${DINERO.format(monto)}`);
-    }
-  }
   return { cambios, noEntendido, supuestos };
 }
 
@@ -209,16 +195,16 @@ const INSTRUCCIONES_ANALISIS = [
   'Reglas:',
   '- Usá solo los números que aparecen en los datos, escritos igual. No hagas cuentas ni inventes cifras ni porcentajes.',
   '- Cada recomendación: una o dos oraciones en castellano rioplatense, concreta: qué hacer y cuándo. No repitas la tabla.',
-  '- Temas: cuándo convocar y a cuántas personas, si conviene pedir unidades a otras instituciones de la red, qué hacer con el stock que se vence, qué mes cuidar y por qué, el costo.',
+  '- Temas: cuándo convocar y a cuántas personas, si conviene pedir unidades a otras instituciones de la red, qué hacer con el stock que se vence, qué mes cuidar y por qué.',
+  '- No hables de plata ni de costos: la proyección está en unidades y personas.',
   '- Si algo no está en los datos, no lo menciones.',
 ].join('\n');
 
-// Los datos que recibe la IA: lo calculado, con los porcentajes y los montos ya escritos (así no tiene que hacer cuentas)
+// Los datos que recibe la IA: lo calculado, con los porcentajes ya escritos (así no tiene que hacer cuentas)
 function armarHechos(plan) {
   const anio = (mes) => mes.slice(0, 4);
   const mesLegible = (p) => `${p.nombreMes} de ${anio(p.mes)}`;
   const masPide = plan.periodos.reduce((pico, p) => (p.aConvocar > pico.aConvocar ? p : pico));
-  const masCaro = plan.periodos.reduce((pico, p) => (p.costo > pico.costo ? p : pico));
   const { supuestos, base, total } = plan;
   return {
     queSeProyecta: `${plan.componente === 'plaquetas' ? 'plaquetas' : 'glóbulos rojos'}, ${plan.grupo ? `grupo ${plan.grupo.grupoSanguineo}${plan.grupo.factorRh === 'positivo' ? '+' : '−'}` : 'todos los grupos'}`,
@@ -235,7 +221,6 @@ function armarHechos(plan) {
         mes: mesLegible(plan.periodos.find((p) => p.mes === mes) ?? { nombreMes: mes, mes }),
         menosDonantes: porcentaje(baja),
       })),
-      costos: Object.fromEntries(Object.entries(COSTOS).map(([campo, texto]) => [texto, DINERO.format(supuestos.costos[campo])])),
     },
     meses: plan.periodos.map((p) => ({
       mes: mesLegible(p),
@@ -244,7 +229,6 @@ function armarHechos(plan) {
       donacionesConDonaVida: p.donaciones,
       personasAConvocar: p.aConvocar,
       perdidasPorVencimiento: p.perdidas,
-      costo: DINERO.format(p.costo),
       ...(p.baja > 0 && { menosDonantes: porcentaje(p.baja) }),
     })),
     total: {
@@ -253,11 +237,9 @@ function armarHechos(plan) {
       donacionesConDonaVida: total.donaciones,
       personasAConvocar: total.aConvocar,
       perdidasPorVencimiento: total.perdidas,
-      costo: DINERO.format(total.costo),
     },
     destacados: {
       mesQueMasPide: { mes: mesLegible(masPide), personasAConvocar: masPide.aConvocar },
-      mesDeMayorGasto: { mes: mesLegible(masCaro), costo: DINERO.format(masCaro.costo) },
       stockDeHoyQueSeVenceSinUsarse: plan.periodos[0].stockQueSeVence,
     },
   };

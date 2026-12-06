@@ -19,7 +19,7 @@ const app = require('../src/app');
 const { obtenerFechaHoy } = require('../src/utils/validaciones');
 const { formatearFecha, parsearFecha } = require('../src/utils/formateadores');
 const {
-  armarPeriodos, proyectar, resumir, validarSupuestos, COSTOS_POR_DEFECTO,
+  armarPeriodos, proyectar, resumir, validarSupuestos,
 } = require('../src/services/planificacion');
 
 const HOY = obtenerFechaHoy();
@@ -31,7 +31,7 @@ const token = (rol) => jwt.sign({ sub: ID_USUARIO, rol }, process.env.JWT_SECRET
 const planificar = (body, rol = 'institucion') =>
   request(app).post('/api/panel/planificacion').set('Authorization', `Bearer ${token(rol)}`).send(body);
 
-// Los supuestos por defecto (sin crecimiento, sin escenario, sin bajas, costos de ejemplo)
+// Los supuestos por defecto (sin crecimiento, sin escenario, sin bajas)
 const SUPUESTOS = validarSupuestos({}).supuestos;
 const con = (cambios) => ({ ...SUPUESTOS, ...cambios });
 // Un grupo como lo arma el servicio a partir del cuadro de TAREA-15 (usados y otrasFuentes: en los últimos 30 días)
@@ -138,11 +138,10 @@ describe('La fórmula', () => {
     expect(periodos[2].aConvocar).toBe(56); // 28 ÷ 0,5
   });
 
-  test('costo: lo que se recibe, lo que se pierde y los convocados, por su costo', () => {
-    const costos = { porUnidad: 1000, porVencida: 300, porConvocado: 10 };
-    const { periodos } = calcular({ grupos: [grupo(30, { otrasFuentes: 10 })], supuestos: con({ costos }), tasaVencimiento: 0.2 });
-    const p = periodos[1];
-    expect(p.costo).toBe(p.aRecibir * 1000 + p.perdidas * 300 + p.aConvocar * 10);
+  test('no estima costos en pesos: todo queda en unidades y personas', () => {
+    const { periodos, total } = calcular({ grupos: [grupo(30, { otrasFuentes: 10 })], tasaVencimiento: 0.2 });
+    expect(periodos[1]).not.toHaveProperty('costo');
+    expect(total).not.toHaveProperty('costo');
   });
 
   test('se calcula por grupo y se suma: los meses suman sus grupos y el total suma los meses', () => {
@@ -152,23 +151,28 @@ describe('La fórmula', () => {
       expect(p.donaciones).toBe(p.grupos[0].donaciones + p.grupos[1].donaciones);
       expect(p.aConvocar).toBe(p.grupos[0].aConvocar + p.grupos[1].aConvocar);
     }
-    expect(total.costo).toBe(periodos.reduce((suma, p) => suma + p.costo, 0));
+    expect(total.perdidas).toBe(periodos.reduce((suma, p) => suma + p.perdidas, 0));
     expect(total.consumo).toBe(periodos.reduce((suma, p) => suma + p.consumo, 0));
   });
 });
 
 describe('Los supuestos del planificador', () => {
-  test('sin supuestos: sin crecimiento ni bajas, costos de ejemplo y la tasa de vencimiento del sistema', () => {
+  test('sin supuestos: sin crecimiento ni bajas y la tasa de vencimiento del sistema', () => {
     expect(validarSupuestos({}).supuestos).toEqual({
-      crecimientoMensual: 0, escenarioDemanda: 0, bajas: {}, costos: COSTOS_POR_DEFECTO, tasaVencimiento: null,
+      crecimientoMensual: 0, escenarioDemanda: 0, bajas: {}, tasaVencimiento: null,
     });
   });
 
   test('toma los que manda y completa el resto', () => {
-    const { supuestos } = validarSupuestos({ crecimientoMensual: 0.02, bajas: { '2027-01': 0.2, '2027-02': 0 }, costos: { porUnidad: 1 } });
+    const { supuestos } = validarSupuestos({ crecimientoMensual: 0.02, bajas: { '2027-01': 0.2, '2027-02': 0 } });
     expect(supuestos.crecimientoMensual).toBe(0.02);
     expect(supuestos.bajas).toEqual({ '2027-01': 0.2 }); // una baja de 0 no cambia nada
-    expect(supuestos.costos).toEqual({ ...COSTOS_POR_DEFECTO, porUnidad: 1 });
+  });
+
+  test('ignora costos que mande una pantalla vieja: la proyección no maneja plata', () => {
+    const { error, supuestos } = validarSupuestos({ costos: { porUnidad: 1 } });
+    expect(error).toBeUndefined();
+    expect(supuestos).not.toHaveProperty('costos');
   });
 
   test.each([
@@ -176,7 +180,6 @@ describe('Los supuestos del planificador', () => {
     [{ escenarioDemanda: '10' }, 'escenarioDemanda'],
     [{ bajas: { '2027-13': 0.2 } }, 'no es un mes válido'],
     [{ bajas: { '2027-01': 0.9 } }, 'bajas'],
-    [{ costos: { porVencida: -1 } }, 'costos.porVencida'],
     [{ tasaVencimiento: 0.8 }, 'tasaVencimiento'],
   ])('rechaza %j', (datos, mensaje) => {
     expect(validarSupuestos(datos).error).toContain(mensaje);
@@ -197,13 +200,14 @@ describe('El resumen (con reglas, sin IA)', () => {
     return resumir({ ...proyeccion, base: b, componente: 'globulos_rojos', grupo: null, supuestos });
   };
 
-  test('cuenta cuánto hace falta, el mes que más pide, las pérdidas y el gasto', () => {
+  test('cuenta cuánto hace falta, el mes que más pide y las pérdidas, sin hablar de plata', () => {
     const frases = armar({ supuestos: con({ bajas: { '2027-01': 0.4 } }) });
     expect(frases[0]).toMatch(/unidades de glóbulos rojos.*no llegó nada por otras fuentes.*convocar a unas \d+ personas/);
     expect(frases.join(' ')).toContain('Enero es el mes que más pide');
     expect(frases.join(' ')).toContain('40 % menos de donantes');
     expect(frases.join(' ')).toMatch(/2 son del stock de hoy/);
-    expect(frases.join(' ')).toContain('El mes de mayor gasto es enero');
+    expect(frases.join(' ')).toContain('Se perderían unas');
+    expect(frases.join(' ')).not.toMatch(/\$|gasto|costo/);
   });
 
   test('avisa cuando la cuenta es poco firme', () => {

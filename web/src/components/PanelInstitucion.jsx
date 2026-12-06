@@ -35,7 +35,7 @@ const SECCIONES = [
     grupo: 'Análisis',
     items: [
       { id: 'demanda', texto: 'Stock y demanda', icono: ChartColumn, descripcion: 'El stock de cada grupo comparado con la demanda abierta.' },
-      { id: 'planificacion', texto: 'Planificación', icono: ChartSpline, descripcion: 'Los próximos 6 meses: donaciones, convocatorias, pérdidas y costos.' },
+      { id: 'planificacion', texto: 'Planificación', icono: ChartSpline, descripcion: 'Los próximos 6 meses: consumo, donaciones, convocatorias y pérdidas.' },
       { id: 'estadisticas', texto: 'Estadísticas', icono: TrendingUp, descripcion: 'Resultados de las convocatorias y donaciones.' },
     ],
   },

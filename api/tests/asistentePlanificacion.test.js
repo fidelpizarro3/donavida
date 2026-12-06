@@ -47,7 +47,6 @@ const post = (ruta, body, rol) => request(app).post(`/api/panel/planificacion${r
 const respuestaDelModelo = (json, stop_reason = 'end_turn') => ({ stop_reason, content: [{ type: 'text', text: JSON.stringify(json) }] });
 const interpretacion = (cambios = {}) => ({
   crecimientoMensual: null, escenarioDemanda: null, bajas: [], tasaVencimiento: null,
-  costos: { porUnidad: null, porVencida: null, porConvocado: null },
   noEntendido: [], explicacion: 'Entendí que en enero vienen menos donantes.', ...cambios,
 });
 
@@ -85,17 +84,14 @@ describe('Lo que entendió la IA → cambios sobre los supuestos', () => {
   test('aplica lo que dijo el planificador y lo cuenta en palabras', () => {
     const { cambios, supuestos, noEntendido } = aplicarInterpretacion(interpretacion({
       crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: [{ mes: '2027-01', fraccion: 0.2 }],
-      costos: { porUnidad: 60000, porVencida: null, porConvocado: null },
     }), SUPUESTOS, periodos);
     expect(cambios).toEqual([
       'La demanda crece un 2 % por mes',
       'La demanda sube un 10 % en todos los meses',
       'Enero: un 20 % menos de donantes',
-      expect.stringContaining('Costo por unidad procesada'),
     ]);
-    expect(cambios[3]).toContain('60.000');
     expect(supuestos).toEqual({
-      ...SUPUESTOS, crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: { '2027-01': 0.2 }, costos: { ...SUPUESTOS.costos, porUnidad: 60000 },
+      ...SUPUESTOS, crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: { '2027-01': 0.2 },
     });
     expect(noEntendido).toEqual([]);
   });
@@ -169,12 +165,12 @@ describe('El análisis redactado', () => {
     };
   };
 
-  test('la IA recibe lo calculado, con los montos y porcentajes ya escritos', () => {
+  test('la IA recibe lo calculado, con los porcentajes ya escritos y sin plata', () => {
     const hechos = armarHechos(plan());
     expect(hechos.queSeProyecta).toBe('glóbulos rojos, todos los grupos');
     expect(hechos.meses).toHaveLength(6);
     expect(hechos.meses[1]).toMatchObject({ mes: 'enero de 2027', menosDonantes: '20 %' });
-    expect(hechos.meses[1].costo).toMatch(/^\$\s?[\d.]+$/);
+    expect(JSON.stringify(hechos)).not.toMatch(/costo|gasto|\$/i);
     expect(hechos.destacados.mesQueMasPide.mes).toBe('enero de 2027');
     expect(hechos.datosDeLosUltimos30Dias).toMatchObject({ unidadesUsadas: 60, llegaronPorOtrasFuentes: 50, deCada10ConvocadosDonan: 3, seVenceDeLoQueEntra: '5 %' });
   });
