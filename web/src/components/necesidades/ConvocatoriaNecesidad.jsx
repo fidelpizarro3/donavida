@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { CANALES, grupoConFactor } from './textos'
+import { AbrirFranjaRapida } from './AbrirFranjaRapida'
 
 // TAREA-8 en el front: pide la lista sugerida de donantes, deja sacar o agregar personas y confirma.
 // pedir() es la misma función de NecesidadesInstitucion (ya lleva el token).
+// llamar() pide a cualquier ruta de /api: se usa para abrir una franja si no queda lugar en la agenda.
 // onConfirmar(datos) devuelve true si se guardó la convocatoria.
-export function ConvocatoriaNecesidad({ necesidad, pedir, onConfirmar, onCancelar, ocupado }) {
+export function ConvocatoriaNecesidad({ necesidad, pedir, llamar, onConfirmar, onCancelar, ocupado }) {
   const [radioKm, setRadioKm] = useState(20)
   const [propuesta, setPropuesta] = useState(null)
   const [elegidos, setElegidos] = useState([]) // ids de los donantes tildados
@@ -41,6 +43,8 @@ export function ConvocatoriaNecesidad({ necesidad, pedir, onConfirmar, onCancela
   const candidatos = propuesta ? [...propuesta.sugeridos, ...propuesta.otrosCandidatos] : []
   const cupo = propuesta?.cupo.disponible ?? 0
   const sePasaDelCupo = elegidos.length > cupo
+  // Sin lugar en la agenda no se puede citar a nadie: se ofrece abrir un horario ahí mismo
+  const sinLugarEnAgenda = propuesta?.cupo.segun === 'agenda' && cupo === 0
 
   return (
     <div className="convocatoria">
@@ -72,6 +76,10 @@ export function ConvocatoriaNecesidad({ necesidad, pedir, onConfirmar, onCancela
             {propuesta.cupo.segun === 'unidades_faltantes' && ' (Todavía no hay agenda cargada: se usan las unidades que faltan.)'}
           </p>
 
+          {sinLugarEnAgenda && llamar && (
+            <AbrirFranjaRapida necesidad={necesidad} llamar={llamar} onAbierta={buscar} ocupado={ocupado || buscando} />
+          )}
+
           {candidatos.length === 0 ? (
             <p className="texto-suave">No hay donantes que cumplan los criterios en ese radio. Probá con más km.</p>
           ) : (
@@ -98,8 +106,14 @@ export function ConvocatoriaNecesidad({ necesidad, pedir, onConfirmar, onCancela
 
           <div className="necesidad-acciones">
             <span>
-              Elegiste <strong>{elegidos.length}</strong> de {cupo}
-              {sePasaDelCupo && ' — sacá a alguien para poder confirmar'}
+              {sinLugarEnAgenda ? (
+                'Para confirmar, primero abrí un horario de atención.'
+              ) : (
+                <>
+                  Elegiste <strong>{elegidos.length}</strong> de {cupo}
+                  {sePasaDelCupo && ' — sacá a alguien para poder confirmar'}
+                </>
+              )}
             </span>
             <button
               type="button"

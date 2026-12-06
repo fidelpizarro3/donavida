@@ -9,7 +9,7 @@ import { CircleCheck } from 'lucide-react'
 // los botones para convocar donantes, corregir la cantidad o cerrarla a mano.
 // TAREA-13: con qué se cubrió y qué pasa con sus convocatorias al cubrirse.
 export function TarjetaNecesidad({
-  necesidad, onCorregir, onCerrar, onConvocar, onPedirUnidades, onMantenerAbierta, onDecidirTurnos, pedir, ocupado,
+  necesidad, onCorregir, onCerrar, onConvocar, onPedirUnidades, onMantenerAbierta, onDecidirTurnos, pedir, llamar, ocupado,
 }) {
   const [editando, setEditando] = useState(false)
   const [cantidad, setCantidad] = useState(necesidad.unidadesSolicitadas)
@@ -96,6 +96,7 @@ export function TarjetaNecesidad({
         <ConvocatoriaNecesidad
           necesidad={necesidad}
           pedir={pedir}
+          llamar={llamar}
           onConfirmar={(datos) => onConvocar(necesidad.idNecesidad, datos)}
           onCancelar={() => setPasoConvocatoria(null)}
           ocupado={ocupado}
