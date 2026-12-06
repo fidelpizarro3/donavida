@@ -32,7 +32,6 @@ function obtenerFechaHoy() {
 export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
   const [perfil, setPerfil] = useState(null)
   const [cargando, setCargando] = useState(true)
-  const [guardandoHorarios, setGuardandoHorarios] = useState(false)
   const [guardandoAlertas, setGuardandoAlertas] = useState(false)
   const [mensaje, setMensaje] = useState(null)
   const [error, setError] = useState(null)
@@ -48,8 +47,6 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
   }
 
   // Estados locales editables
-  const [horaDesde, setHoraDesde] = useState('')
-  const [horaHasta, setHoraHasta] = useState('')
   const [fechaPausa, setFechaPausa] = useState('')
 
   useEffect(() => {
@@ -68,8 +65,6 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
         }
         if (activo) {
           setPerfil(data)
-          setHoraDesde(data.contactoHoraDesde || '')
-          setHoraHasta(data.contactoHoraHasta || '')
         }
       } catch (err) {
         // Sin conexión (o sin llegar a la API) el fetch falla con TypeError
@@ -111,37 +106,6 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
     }
   }
 
-  // Criterio 2: Elige horarios de contacto preferidos
-  const handleGuardarHorarios = async (e) => {
-    e.preventDefault()
-    setMensaje(null)
-    setError(null)
-    setGuardandoHorarios(true)
-
-    try {
-      const res = await fetch(`${apiUrl}/api/donantes/perfil`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          contactoHoraDesde: horaDesde || null,
-          contactoHoraHasta: horaHasta || null,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data.error?.mensaje || 'Error al guardar horarios')
-      }
-      setPerfil(data)
-      setMensaje('Horarios de contacto preferidos actualizados con éxito.')
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setGuardandoHorarios(false)
-    }
-  }
 
   // Criterio 3: Puede pausar las alertas por un tiempo (o reanudarlas)
   const handlePausarAlertas = async (e) => {
@@ -329,40 +293,6 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
 
           {/* Ubicación y canales de aviso (los usan la convocatoria y las alertas) */}
           <UbicacionYAvisos perfil={perfil} guardar={guardarPerfil} />
-
-          {/* Criterio 2: Horarios preferidos de contacto */}
-          <div className="card">
-            <h3 className="card-title">Horarios de contacto</h3>
-            <p className="texto-ayuda">
-              La franja horaria en la que preferís que los hospitales se comuniquen con vos.
-            </p>
-
-            <form onSubmit={handleGuardarHorarios} className="fila-formulario">
-              <div className="form-group">
-                <label htmlFor="perfil-hdesde">Desde</label>
-                <input
-                  id="perfil-hdesde"
-                  type="time"
-                  value={horaDesde}
-                  onChange={(e) => setHoraDesde(e.target.value)}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="perfil-hhasta">Hasta</label>
-                <input
-                  id="perfil-hhasta"
-                  type="time"
-                  value={horaHasta}
-                  onChange={(e) => setHoraHasta(e.target.value)}
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary" disabled={guardandoHorarios}>
-                {guardandoHorarios ? 'Guardando...' : 'Guardar horarios'}
-              </button>
-            </form>
-          </div>
 
           {/* Criterio 3: Pausar alertas por un tiempo */}
           <div className="card">
