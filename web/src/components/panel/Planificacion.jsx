@@ -82,14 +82,21 @@ function Campo({ id, etiqueta, valor, onCambiar, min, max, paso = 1, ayuda, plac
 // TAREA-16: proyección de los próximos 6 meses por escenarios (POST /api/panel/planificacion).
 // El hospital ve la suya; el admin (esAdmin) la de toda la red. Los números salen de una fórmula a la vista
 // (la API la calcula): los datos del sistema más los supuestos que carga el planificador. Cada cambio se recalcula.
-// TAREA-16 (IA): acá se suman el escenario escrito en lenguaje natural y el análisis redactado; el resumen con
-// reglas queda como respaldo cuando la IA no está disponible.
+// Con IA (si el servidor la tiene configurada): el planificador escribe un escenario con sus palabras, ve qué se
+// entendió y lo aplica; y puede pedir el análisis redactado. Sin IA, todo sigue andando con el resumen con reglas.
 export function Planificacion({ token, apiUrl, esAdmin = false }) {
   const [componente, setComponente] = useState('globulos_rojos')
   const [grupo, setGrupo] = useState('') // '' = todos, o "O|negativo"
   const [form, setForm] = useState(leerGuardado)
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState(null)
+  // Asistente con IA: el escenario escrito, lo que se entendió y el análisis redactado
+  const [texto, setTexto] = useState('')
+  const [interpretando, setInterpretando] = useState(false)
+  const [interpretacion, setInterpretacion] = useState(null)
+  const [errorIa, setErrorIa] = useState(null)
+  const [analisis, setAnalisis] = useState(null) // { origen, recomendaciones, aviso?, cuerpo }
+  const [redactando, setRedactando] = useState(false)
 
   const cuerpo = useMemo(() => {
     const [grupoSanguineo, factorRh] = grupo ? grupo.split('|') : []
@@ -147,6 +154,53 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
     setForm(null)
   }
 
+  // Pedidos al asistente con IA (mismos encabezados que la proyección)
+  const pedirIa = async (ruta, cuerpoPedido) => {
+    const res = await fetch(`${apiUrl}/api/panel/planificacion${ruta}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(cuerpoPedido),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error?.mensaje || 'No se pudo usar la IA')
+    return data
+  }
+
+  const interpretar = async (e) => {
+    e.preventDefault()
+    setInterpretando(true)
+    setErrorIa(null)
+    setInterpretacion(null)
+    try {
+      setInterpretacion(await pedirIa('/escenario', { texto, supuestos: paraEnviar(form) }))
+    } catch (err) {
+      setErrorIa(err instanceof TypeError ? 'No hay conexión con el servidor.' : err.message)
+    } finally {
+      setInterpretando(false)
+    }
+  }
+
+  // El planificador confirma: recién ahí cambian los supuestos (y se recalcula)
+  const aplicarInterpretacion = () => {
+    setForm(paraEditar(interpretacion.supuestos))
+    setInterpretacion(null)
+    setTexto('')
+  }
+
+  // El análisis queda atado a los supuestos con los que se pidió: si cambian, vuelve el resumen con reglas
+  const redactar = async () => {
+    setRedactando(true)
+    try {
+      setAnalisis({ ...(await pedirIa('/analisis', JSON.parse(cuerpo))), cuerpo })
+    } catch (err) {
+      setAnalisis({ origen: 'reglas', recomendaciones: datos.resumen, aviso: err.message, cuerpo })
+    } finally {
+      setRedactando(false)
+    }
+  }
+  const analisisVigente = analisis?.cuerpo === cuerpo ? analisis : null
+  const conIa = Boolean(datos?.ia?.disponible)
+
   const base = datos?.base
   const grafico = datos?.periodos.map((p) => ({
     mes: p.nombreMes.slice(0, 3),
@@ -175,6 +229,50 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
           </button>
         ))}
       </nav>
+
+      {/* Asistente con IA: el escenario con las palabras del planificador. No cambia nada hasta que lo aplica */}
+      {conIa && form && (
+        <form className="planificacion-escenario" onSubmit={interpretar}>
+          <label htmlFor="plan-escenario-texto">Contá un escenario con tus palabras: la IA lo traduce a supuestos y vos lo confirmás</label>
+          <div className="planificacion-escenario-fila">
+            <input
+              id="plan-escenario-texto"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              maxLength={500}
+              placeholder='Por ejemplo: "¿y si en enero vienen un 20 % menos de donantes y la demanda crece un 2 % por mes?"'
+            />
+            <button type="submit" className="btn btn-primary btn-chico" disabled={interpretando || texto.trim().length < 3}>
+              {interpretando ? 'Interpretando...' : 'Interpretar'}
+            </button>
+          </div>
+        </form>
+      )}
+      {datos && !conIa && (
+        <p className="texto-suave planificacion-sin-ia">
+          El asistente con IA no está activo en este servidor: cargá los supuestos a mano.
+        </p>
+      )}
+      {errorIa && <div className="alert alert-danger">{errorIa}</div>}
+      {interpretacion && (
+        <div className="planificacion-interpretacion" role="status">
+          <strong>Entendí esto</strong>
+          {interpretacion.explicacion && <p>{interpretacion.explicacion}</p>}
+          {interpretacion.cambios.length > 0
+            ? <ul>{interpretacion.cambios.map((cambio) => <li key={cambio}>{cambio}</li>)}</ul>
+            : <p className="texto-suave">No encontré supuestos para cambiar.</p>}
+          {interpretacion.noEntendido.length > 0 && (
+            <div className="alert alert-warning">No lo pude cargar: {interpretacion.noEntendido.join(' · ')}</div>
+          )}
+          <div className="necesidad-acciones">
+            {interpretacion.cambios.length > 0 && (
+              <button type="button" className="btn btn-primary btn-chico" onClick={aplicarInterpretacion}>Aplicar</button>
+            )}
+            <button type="button" className="btn btn-secondary btn-chico" onClick={() => setInterpretacion(null)}>Descartar</button>
+          </div>
+          <small className="texto-suave">Interpretado con IA: revisalo antes de aplicarlo. Los números los calcula la fórmula.</small>
+        </div>
+      )}
 
       {form && (
         <>
@@ -301,9 +399,23 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
           </div>
 
           <div className="planificacion-resumen">
-            <h4>Resumen</h4>
-            <ul>{datos.resumen.map((frase) => <li key={frase}>{frase}</li>)}</ul>
-            <small className="texto-suave">Armado automáticamente con reglas a partir de los números de arriba.</small>
+            <div className="planificacion-resumen-titulo">
+              <h4>{analisisVigente?.origen === 'ia' ? 'Análisis' : 'Resumen'}</h4>
+              {conIa && !analisisVigente && (
+                <button type="button" className="btn btn-secondary btn-chico" onClick={redactar} disabled={redactando}>
+                  {redactando ? 'Redactando...' : 'Redactar con IA'}
+                </button>
+              )}
+              {analisisVigente && (
+                <button type="button" className="btn-link" onClick={() => setAnalisis(null)}>Ver el resumen automático</button>
+              )}
+            </div>
+            <ul>{(analisisVigente?.recomendaciones ?? datos.resumen).map((frase) => <li key={frase}>{frase}</li>)}</ul>
+            <small className="texto-suave">
+              {analisisVigente?.origen === 'ia'
+                ? 'Redactado con IA a partir de los números de arriba. Los números los calcula la fórmula, y el sistema revisa que la IA no use otros.'
+                : analisisVigente?.aviso ?? 'Armado automáticamente con reglas a partir de los números de arriba.'}
+            </small>
           </div>
 
           <details className="planificacion-formula">

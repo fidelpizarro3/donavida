@@ -66,7 +66,10 @@ Todas las respuestas de error tienen la misma forma:
 | 403 | `CUENTA_INACTIVA` | Login de un usuario con `activo = false` |
 | 404 | `NO_ENCONTRADO` | El recurso no existe |
 | 409 | `CONFLICTO` | El estado actual no permite la operación (email ya registrado, unidad ya reservada, etc.) |
+| 429 | `DEMASIADOS_PEDIDOS` | Se pasó el tope de pedidos a la IA por hora (TAREA-16) |
 | 500 | `ERROR_INTERNO` | Error no previsto |
+| 502 | `ERROR_IA` | La IA falló o no respondió (TAREA-16) |
+| 503 | `NO_CONFIGURADO` | Falta configurar un servicio en el servidor (push, IA) |
 
 ### Valores de los enums
 
@@ -957,8 +960,56 @@ supuestos del planificador. No guarda nada.
   }
   ```
   `tasaVencimiento.segun` es `historial`, `supuesto` o `planificador` (si la mandó). `resumen` son frases armadas con
-  reglas a partir de los números (sin IA).
+  reglas a partir de los números (sin IA). La respuesta trae además `"ia": { "disponible": true }` si el servidor tiene
+  configurado el asistente con IA (abajo).
 - **Errores:** 400 `DATOS_INVALIDOS` (componente, grupo o supuestos no válidos), 403 `SIN_PERMISO`.
+
+#### Asistente con IA de la planificación ✅ implementado (TAREA-16)
+
+La IA hace dos cosas y ninguna es calcular: traduce un escenario escrito por el planificador a supuestos, y redacta
+recomendaciones a partir de la proyección ya calculada (`api/src/services/asistentePlanificacion.js`).
+
+- **Modelo:** Claude Opus 5.5 (`claude-opus-5-5`), por la API de Anthropic.
+  - Usa salida estructurada (un JSON con esquema fijo) y esfuerzo bajo.
+  - Tiene activado el respaldo del servidor: si el modelo declina por sus filtros de seguridad, la API reintenta con otro.
+  - Se configura con `ANTHROPIC_API_KEY` en `api/.env` y, opcional, `IA_MODELO`.
+  - A la IA solo le llegan el texto del planificador y la proyección: ningún dato personal.
+- **Controles, en el código:**
+  - lo interpretado pasa por las mismas reglas que la carga a mano;
+  - si el análisis trae un número que no está en la proyección, se descarta;
+  - hay un tope de 30 pedidos por hora por usuario.
+- **Rol:** el mismo que `POST /api/panel/planificacion`.
+
+`POST /api/panel/planificacion/escenario`
+- **Body:** `{ "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales } }` (texto de 3 a
+  500 caracteres; supuestos con el mismo formato y límites de arriba).
+- **No aplica nada:** devuelve qué entendió para que el planificador confirme.
+  ```json
+  {
+    "origen": "ia",
+    "modelo": "claude-opus-5-5",
+    "explicacion": "Entendí que en enero vienen un 20 % menos de donantes.",
+    "cambios": ["Enero: un 20 % menos de donantes"],
+    "noEntendido": [],
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }, "tasaVencimiento": null }
+  }
+  ```
+  `supuestos` son los actuales con los cambios ya validados. Lo que está fuera de rango, o es un mes que no está en
+  los próximos 6, no se aplica y se explica en `noEntendido`.
+- **Errores:**
+  - 400 `DATOS_INVALIDOS`;
+  - 403 `SIN_PERMISO`;
+  - 429 `DEMASIADOS_PEDIDOS` (el tope por hora);
+  - 502 `ERROR_IA` (la IA falló o no respondió: se cargan los supuestos a mano);
+  - 503 `NO_CONFIGURADO` (falta `ANTHROPIC_API_KEY`).
+
+`POST /api/panel/planificacion/analisis`
+- **Body:** el mismo que `POST /api/panel/planificacion`. La API vuelve a calcular la proyección (no usa números que
+  mande el navegador) y se la pasa a la IA con los montos y porcentajes ya escritos.
+- **200:** `{ "origen": "ia", "recomendaciones": ["Conviene empezar a convocar antes de enero de 2027: ..."] }`. Si la IA no
+  está configurada, falla, llegó al tope o usa un número que no está en la proyección, responde el resumen con reglas:
+  `{ "origen": "reglas", "recomendaciones": [...], "aviso": "La IA usó un número que no está en la proyección: este es el resumen automático" }`.
+- **Errores:** 400 `DATOS_INVALIDOS`, 403 `SIN_PERMISO`.
 
 #### `POST /api/unidades` ✅ implementado
 

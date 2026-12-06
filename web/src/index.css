@@ -3297,3 +3297,64 @@ input[type='radio'] {
   padding-left: 1.2rem;
   color: var(--text-muted);
 }
+
+/* Asistente con IA de la planificación (TAREA-16) */
+.planificacion-escenario {
+  margin-bottom: 1rem;
+}
+
+.planificacion-escenario label {
+  display: block;
+  margin-bottom: 0.4rem;
+}
+
+.planificacion-escenario-fila {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.planificacion-escenario-fila input {
+  flex: 1;
+  min-width: 0;
+}
+
+.planificacion-sin-ia {
+  max-width: none;
+  margin: 0 0 1rem;
+}
+
+.planificacion-interpretacion {
+  margin-bottom: 1rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+  background: var(--card-bg);
+}
+
+.planificacion-interpretacion p {
+  margin: 0.35rem 0;
+}
+
+.planificacion-interpretacion ul {
+  margin: 0.35rem 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.planificacion-resumen-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.planificacion-resumen-titulo h4 {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .planificacion-escenario-fila {
+    flex-direction: column;
+  }
+}
