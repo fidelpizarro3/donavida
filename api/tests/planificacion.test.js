@@ -138,6 +138,31 @@ describe('La fórmula', () => {
     expect(periodos[2].aConvocar).toBe(56); // 28 ÷ 0,5
   });
 
+  test('un refuerzo de donantes (una campaña) hace convocar a menos gente y suma por otras fuentes, solo ese mes', () => {
+    const { periodos } = calcular({ grupos: [grupo(30, { otrasFuentes: 10 })], supuestos: con({ refuerzos: { '2027-03': 0.25 } }) });
+    // marzo: tasa 0,5 × 1,25 = 0,625; otras fuentes 10,33 × 1,25 = 12,9; donaciones 31 − 12,9 = 18,1
+    expect(periodos[3]).toMatchObject({ refuerzo: 0.25, tasaPresentacion: 0.625, otrasFuentes: 13, donaciones: 18, aConvocar: 29 });
+    expect(periodos[4].tasaPresentacion).toBe(0.5);
+  });
+
+  test('la tasa de presentación con un refuerzo no pasa de 1: nadie dona dos veces', () => {
+    const { periodos } = calcular({ grupos: [grupo(30)], tasaPresentacion: 0.8, supuestos: con({ refuerzos: { '2027-01': 0.5 } }) });
+    expect(periodos[1]).toMatchObject({ tasaPresentacion: 1, donaciones: 31, aConvocar: 31 });
+  });
+
+  test('un cambio de la demanda en un mes puntual (un brote, menos cirugías) solo cambia ese mes', () => {
+    const { periodos } = calcular({ grupos: [grupo(30)], supuestos: con({ demandaPorMes: { '2027-02': 0.5, '2027-04': -0.2 } }) });
+    expect(periodos.map((p) => p.consumo)).toEqual([26, 31, 42, 31, 24, 31]); // febrero 28 × 1,5; abril 30 × 0,8
+    expect(periodos[2].cambioDemanda).toBe(0.5);
+  });
+
+  test('el cambio de un mes se suma al de todos los meses y al crecimiento', () => {
+    const { periodos } = calcular({
+      grupos: [grupo(30)], supuestos: con({ crecimientoMensual: 0.1, escenarioDemanda: 0.2, demandaPorMes: { '2027-01': 0.5 } }),
+    });
+    expect(periodos[1].consumo).toBe(61); // 31 × 1,1 × 1,2 × 1,5 = 61,38
+  });
+
   test('no estima costos en pesos: todo queda en unidades y personas', () => {
     const { periodos, total } = calcular({ grupos: [grupo(30, { otrasFuentes: 10 })], tasaVencimiento: 0.2 });
     expect(periodos[1]).not.toHaveProperty('costo');
@@ -157,9 +182,9 @@ describe('La fórmula', () => {
 });
 
 describe('Los supuestos del planificador', () => {
-  test('sin supuestos: sin crecimiento ni bajas y la tasa de vencimiento del sistema', () => {
+  test('sin supuestos: sin cambios de demanda ni de donantes, y las tasas del sistema', () => {
     expect(validarSupuestos({}).supuestos).toEqual({
-      crecimientoMensual: 0, escenarioDemanda: 0, bajas: {}, tasaVencimiento: null,
+      crecimientoMensual: 0, escenarioDemanda: 0, bajas: {}, refuerzos: {}, demandaPorMes: {}, tasaVencimiento: null, tasaPresentacion: null,
     });
   });
 
@@ -167,6 +192,15 @@ describe('Los supuestos del planificador', () => {
     const { supuestos } = validarSupuestos({ crecimientoMensual: 0.02, bajas: { '2027-01': 0.2, '2027-02': 0 } });
     expect(supuestos.crecimientoMensual).toBe(0.02);
     expect(supuestos.bajas).toEqual({ '2027-01': 0.2 }); // una baja de 0 no cambia nada
+  });
+
+  test('los supuestos de un mes puntual: más donantes, cambios de demanda (también para abajo) y la tasa de presentación', () => {
+    const { supuestos } = validarSupuestos({
+      refuerzos: { '2027-03': 0.3 }, demandaPorMes: { '2027-02': 0.25, '2027-04': -0.2, '2027-05': 0 }, tasaPresentacion: 0.4,
+    });
+    expect(supuestos.refuerzos).toEqual({ '2027-03': 0.3 });
+    expect(supuestos.demandaPorMes).toEqual({ '2027-02': 0.25, '2027-04': -0.2 }); // un 0 no se guarda
+    expect(supuestos.tasaPresentacion).toBe(0.4);
   });
 
   test('ignora costos que mande una pantalla vieja: la proyección no maneja plata', () => {
@@ -181,6 +215,12 @@ describe('Los supuestos del planificador', () => {
     [{ bajas: { '2027-13': 0.2 } }, 'no es un mes válido'],
     [{ bajas: { '2027-01': 0.9 } }, 'bajas'],
     [{ tasaVencimiento: 0.8 }, 'tasaVencimiento'],
+    [{ tasaPresentacion: 0 }, 'tasaPresentacion'],
+    [{ refuerzos: { '2027-01': 1.5 } }, 'refuerzos'],
+    [{ refuerzos: { '2027-01': -0.1 } }, 'refuerzos'],
+    [{ demandaPorMes: { '2027-01': -0.9 } }, 'demandaPorMes'],
+    [{ demandaPorMes: { enero: 0.1 } }, 'no es un mes válido'],
+    [{ demandaPorMes: [0.1] }, 'demandaPorMes'],
   ])('rechaza %j', (datos, mensaje) => {
     expect(validarSupuestos(datos).error).toContain(mensaje);
   });
@@ -361,5 +401,15 @@ describe('POST /api/panel/planificacion', () => {
 
     res = await planificar({ supuestos: { tasaVencimiento: 0.1 } });
     expect(res.body.base.tasaVencimiento).toEqual({ tasa: 0.1, segun: 'planificador' });
+  });
+
+  test('el planificador puede reemplazar la tasa de presentación del sistema', async () => {
+    let res = await planificar({});
+    expect(res.body.base.tasaPresentacion).toMatchObject({ tasa: 0.3, segun: 'historial' });
+    const conTasaDelSistema = res.body.total.aConvocar;
+
+    res = await planificar({ supuestos: { tasaPresentacion: 0.6 } });
+    expect(res.body.base.tasaPresentacion).toEqual({ tasa: 0.6, segun: 'planificador' });
+    expect(res.body.total.aConvocar).toBeLessThan(conTasaDelSistema);
   });
 });

@@ -6,7 +6,7 @@ const prisma = require('../lib/prisma');
 const { autenticar, autorizar } = require('../middlewares/auth');
 const { datosInvalidos, obtenerFechaHoy, GRUPOS_VALIDOS, FACTORES_VALIDOS } = require('../utils/validaciones');
 const { armarCuadro } = require('../services/stockDemanda');
-const { armarPlanificacion, validarSupuestos } = require('../services/planificacion');
+const { armarPlanificacion, compararEscenario, validarSupuestos } = require('../services/planificacion');
 const { iaDisponible, puedePedir, interpretarEscenario, redactarAnalisis, ErrorIa } = require('../services/asistentePlanificacion');
 
 const router = Router();
@@ -68,7 +68,9 @@ function leerPedido(datos) {
 //   Body (todo opcional): { "componente": "globulos_rojos",
 //                           "grupoSanguineo": "O", "factorRh": "negativo",        ← para ver un solo grupo
 //                           "supuestos": { "crecimientoMensual": 0.02, "escenarioDemanda": 0.1,
-//                                          "bajas": { "2027-01": 0.2 }, "tasaVencimiento": 0.05 } }
+//                                          "bajas": { "2027-01": 0.2 }, "refuerzos": { "2027-03": 0.3 },
+//                                          "demandaPorMes": { "2027-02": 0.25 }, "tasaVencimiento": 0.05,
+//                                          "tasaPresentacion": 0.4 } }
 //   Los porcentajes van como fracción (0.2 = 20 %). Es POST porque los supuestos son un objeto: no guarda nada.
 //   - institución: la suya; admin: la red completa (como el cuadro de stock contra demanda)
 //   La respuesta dice además si la IA está disponible (ia.disponible), para que la pantalla ofrezca usarla
@@ -84,15 +86,22 @@ router.post('/planificacion', autenticar, autorizar('institucion', 'admin'), asy
 });
 
 // POST /api/panel/planificacion/escenario (TAREA-16, IA): traduce un escenario escrito por el planificador a supuestos.
-//   Body: { "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales } }
-//   No aplica nada: devuelve qué entendió (cambios, en palabras), lo que no pudo (noEntendido) y los supuestos con los
-//   cambios ya validados, para que el planificador confirme
+//   Body: { "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales },
+//           "componente", "grupoSanguineo", "factorRh": lo que está mirando (opcional, como en la proyección) }
+//   No aplica nada. Devuelve:
+//   - cambios: [{ texto, fragmento }]: lo que entendió, en palabras, y las palabras del planificador de las que sale
+//   - preguntas: lo que le falta saber (una cantidad que no dijo); noEntendido: lo que no se puede cargar
+//   - vista: si nombró un componente o un grupo, para pasar a mirar ese ({ componente, grupo }), o null
+//   - supuestos: los actuales con los cambios ya validados
+//   - impacto: { antes, despues }: los totales y el mes que más pide, con los supuestos de hoy y con los del escenario
+//     (la misma cuenta, sobre la vista que corresponde), o null si no hay cambios
 router.post('/planificacion/escenario', autenticar, autorizar('institucion', 'admin'), async (req, res) => {
   const datos = req.body ?? {};
   const texto = typeof datos.texto === 'string' ? datos.texto.trim() : '';
   if (texto.length < 3 || texto.length > 500) return datosInvalidos(res, 'texto tiene que tener entre 3 y 500 caracteres');
-  const { error, supuestos } = validarSupuestos(datos.supuestos ?? {});
-  if (error) return datosInvalidos(res, error);
+  const pedido = leerPedido(datos);
+  if (pedido.error) return datosInvalidos(res, pedido.error);
+  const { supuestos } = pedido;
 
   const alcance = await alcanceDelPedido(req, res);
   if (!alcance) return undefined;
@@ -103,12 +112,21 @@ router.post('/planificacion/escenario', autenticar, autorizar('institucion', 'ad
     return res.status(429).json({ error: { codigo: 'DEMASIADOS_PEDIDOS', mensaje: 'Hiciste muchos pedidos a la IA en la última hora: probá más tarde' } });
   }
 
+  let interpretacion;
   try {
-    res.json(await interpretarEscenario({ texto, supuestos, hoy: obtenerFechaHoy() }));
+    interpretacion = await interpretarEscenario({ texto, supuestos, hoy: obtenerFechaHoy() });
   } catch (err) {
     console.error('IA, escenario:', err.message);
-    res.status(502).json({ error: { codigo: 'ERROR_IA', mensaje: 'No se pudo interpretar el escenario ahora: probá de nuevo o cargá los supuestos a mano' } });
+    return res.status(502).json({ error: { codigo: 'ERROR_IA', mensaje: 'No se pudo interpretar el escenario ahora: probá de nuevo o cargá los supuestos a mano' } });
   }
+
+  // El efecto se calcula sobre lo que va a mirar: si nombró un componente o un grupo, sobre ese
+  const componente = interpretacion.vista?.componente ?? pedido.componente;
+  const grupo = interpretacion.vista?.grupo ?? pedido.grupo;
+  const impacto = interpretacion.cambios.length > 0
+    ? await compararEscenario({ idInstitucion: alcance.idInstitucion, componente, grupo, actuales: supuestos, nuevos: interpretacion.supuestos })
+    : null;
+  return res.json({ ...interpretacion, impacto });
 });
 
 // POST /api/panel/planificacion/analisis (TAREA-16, IA): recomendaciones redactadas a partir de la proyección.

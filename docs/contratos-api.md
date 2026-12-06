@@ -901,13 +901,21 @@ supuestos del planificador. No guarda nada.
       "crecimientoMensual": 0.02,
       "escenarioDemanda": 0.1,
       "bajas": { "2027-01": 0.2 },
-      "tasaVencimiento": 0.05
+      "refuerzos": { "2027-03": 0.3 },
+      "demandaPorMes": { "2027-02": 0.25 },
+      "tasaVencimiento": 0.05,
+      "tasaPresentacion": 0.4
     }
   }
   ```
   - Los porcentajes van como fracción (`0.2` = 20 %). Sin grupo, se proyectan todos y se suman.
-  - Límites: `crecimientoMensual` de −0.2 a 0.2; `escenarioDemanda` ("¿y si la demanda sube?") de −0.5 a 1;
-    cada baja de donantes por mes (`YYYY-MM`) de 0 a 0.8; `tasaVencimiento` de 0 a 0.5 (sin ella, se usa la del sistema).
+  - Límites: `crecimientoMensual` de −0.2 a 0.2; `escenarioDemanda` (la demanda en todos los meses) de −0.5 a 1.
+  - Por mes (`{ "YYYY-MM": fracción }`, un 0 no cambia nada): `bajas` (menos donantes) de 0 a 0.8; `refuerzos` (más
+    donantes: una campaña, una colecta) de 0 a 1; `demandaPorMes` (la demanda de ese mes) de −0.5 a 1.
+  - `tasaVencimiento` de 0 a 0.5 y `tasaPresentacion` (de los convocados, qué parte dona) de 0.05 a 1: sin ellas, se
+    usan las del sistema.
+  - Cada mes: demanda = (1 + crecimiento)^meses × (1 + escenarioDemanda) × (1 + demandaPorMes); donantes = (1 − baja) ×
+    (1 + refuerzo), que multiplica lo que llega por otras fuentes y la tasa de presentación (como mucho 1).
   - La proyección no estima costos en pesos: todo queda en unidades y personas.
 - **De dónde salen los datos:**
   - **Del cuadro de stock contra demanda (TAREA-15):**
@@ -979,21 +987,37 @@ recomendaciones a partir de la proyección ya calculada (`api/src/services/asist
 - **Rol:** el mismo que `POST /api/panel/planificacion`.
 
 `POST /api/panel/planificacion/escenario`
-- **Body:** `{ "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales } }` (texto de 3 a
-  500 caracteres; supuestos con el mismo formato y límites de arriba).
-- **No aplica nada:** devuelve qué entendió para que el planificador confirme.
+- **Body:** `{ "texto": "¿y si en enero vienen un 20 % menos de donantes?", "supuestos": { ...los actuales },
+  "componente": "globulos_rojos", "grupoSanguineo", "factorRh" }` (texto de 3 a 500 caracteres; lo demás, como en
+  `POST /api/panel/planificacion`).
+- **Qué entiende:** una lista de cambios generales, cada uno de un tipo (`demanda`, `crecimiento`, `donantes`,
+  `vencimiento`, `presentacion`), con su valor y sus meses (ninguno = todos). Traduce el calendario a los meses de la
+  proyección (el verano, las vacaciones de invierno, "los próximos 3 meses"). Si falta una cantidad, pregunta en vez
+  de inventarla. "Sacá lo de enero" vuelve ese supuesto a 0.
+- **No aplica nada:** devuelve qué entendió y su efecto, para que el planificador confirme.
   ```json
   {
     "origen": "ia",
     "modelo": "claude-opus-5-5",
     "explicacion": "Entendí que en enero vienen un 20 % menos de donantes.",
-    "cambios": ["Enero: un 20 % menos de donantes"],
+    "cambios": [{ "texto": "Enero: un 20 % menos de donantes", "fragmento": "en enero vienen un 20 % menos" }],
+    "preguntas": [],
     "noEntendido": [],
-    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "tasaVencimiento": null }
+    "vista": null,
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "refuerzos": {}, "demandaPorMes": {}, "tasaVencimiento": null, "tasaPresentacion": null },
+    "impacto": {
+      "antes":   { "consumo": 494, "donaciones": 42, "aConvocar": 72, "perdidas": 19, "mesQueMasPide": { "mes": "2027-01", "nombreMes": "enero", "aConvocar": 16 } },
+      "despues": { "consumo": 494, "donaciones": 61, "aConvocar": 118, "perdidas": 19, "mesQueMasPide": { "mes": "2027-01", "nombreMes": "enero", "aConvocar": 62 } }
+    }
   }
   ```
-  `supuestos` son los actuales con los cambios ya validados. Lo que está fuera de rango, o es un mes que no está en
-  los próximos 6, no se aplica y se explica en `noEntendido`.
+  - `fragmento`: las palabras del planificador de las que sale cada cambio.
+  - `preguntas`: lo que le falta saber (una cantidad que no dijo). `noEntendido`: lo que no se puede cargar (plata, una
+    institución en particular, un mes fuera de la proyección, algo fuera de rango), con el motivo.
+  - `vista`: si nombró un componente o un grupo (`{ componente, grupo: { grupoSanguineo, factorRh } }`), o `null`.
+  - `supuestos`: los actuales con los cambios ya validados.
+  - `impacto`: la misma cuenta con los supuestos de hoy y con los del escenario (sobre la vista que corresponde), o
+    `null` si no hay cambios. *(Los números del ejemplo son ilustrativos.)*
 - **Errores:**
   - 400 `DATOS_INVALIDOS`;
   - 403 `SIN_PERMISO`;
