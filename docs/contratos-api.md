@@ -901,15 +901,14 @@ supuestos del planificador. No guarda nada.
       "crecimientoMensual": 0.02,
       "escenarioDemanda": 0.1,
       "bajas": { "2027-01": 0.2 },
-      "tasaVencimiento": 0.05,
-      "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }
+      "tasaVencimiento": 0.05
     }
   }
   ```
   - Los porcentajes van como fracción (`0.2` = 20 %). Sin grupo, se proyectan todos y se suman.
   - Límites: `crecimientoMensual` de −0.2 a 0.2; `escenarioDemanda` ("¿y si la demanda sube?") de −0.5 a 1;
     cada baja de donantes por mes (`YYYY-MM`) de 0 a 0.8; `tasaVencimiento` de 0 a 0.5 (sin ella, se usa la del sistema).
-  - Los costos que no se mandan toman **valores de ejemplo**.
+  - La proyección no estima costos en pesos: todo queda en unidades y personas.
 - **De dónde salen los datos:**
   - **Del cuadro de stock contra demanda (TAREA-15):**
     - los usos de los últimos 30 días (`usados`);
@@ -927,7 +926,6 @@ supuestos del planificador. No guarda nada.
   otrasFuentes  = otras fuentes en 30 días ÷ 30 × días del mes × (1 − baja del mes)
   donaciones    = aRecibir − otrasFuentes − stock útil (solo el primer mes), nunca menos de 0
   aConvocar     = donaciones ÷ (tasa de presentación × (1 − baja del mes)), para arriba
-  costo         = aRecibir × porUnidad + perdidas × porVencida + aConvocar × porConvocado
   ```
   Se calcula por grupo, se redondea por grupo y se suma: lo que sobra de un grupo no cubre lo que falta de otro. El
   crecimiento de la demanda lo cubre DonaVida (las otras fuentes siguen al ritmo de hoy).
@@ -945,17 +943,17 @@ supuestos del planificador. No guarda nada.
       "tasaVencimiento": { "tasa": 0.025, "segun": "historial", "entradas": 275, "vencidas": 7 },
       "grupos": [{ "grupoSanguineo": "O", "factorRh": "negativo", "usados": 6, "otrasFuentes": 7, "disponible": 1, "utiles": 1, "seVencenSinUsar": 0 }]
     },
-    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": {}, "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }, "tasaVencimiento": null },
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": {}, "tasaVencimiento": null },
     "periodos": [
       {
         "numero": 1, "mes": "2026-12", "nombreMes": "diciembre", "desde": "2026-12-06", "hasta": "2026-12-31", "dias": 26,
         "baja": 0, "tasaPresentacion": 0.297,
-        "consumo": 75, "aRecibir": 78, "otrasFuentes": 68, "donaciones": 0, "perdidas": 4, "aConvocar": 0, "costo": 4100000,
+        "consumo": 75, "aRecibir": 78, "otrasFuentes": 68, "donaciones": 0, "perdidas": 4, "aConvocar": 0,
         "stockQueSeVence": 2,
-        "grupos": [{ "grupoSanguineo": "O", "factorRh": "negativo", "consumo": 5, "aRecibir": 5, "otrasFuentes": 6, "donaciones": 0, "perdidas": 0, "aConvocar": 0, "costo": 250000 }]
+        "grupos": [{ "grupoSanguineo": "O", "factorRh": "negativo", "consumo": 5, "aRecibir": 5, "otrasFuentes": 6, "donaciones": 0, "perdidas": 0, "aConvocar": 0 }]
       }
     ],
-    "total": { "consumo": 506, "aRecibir": 519, "otrasFuentes": 460, "donaciones": 60, "perdidas": 14, "aConvocar": 215, "costo": 26757500 },
+    "total": { "consumo": 506, "aRecibir": 519, "otrasFuentes": 460, "donaciones": 60, "perdidas": 14, "aConvocar": 215 },
     "resumen": ["En los próximos 6 meses se usarían unas 506 unidades de glóbulos rojos. Por colectas, reposición y transferencias llegarían unas 460. Con DonaVida hay que conseguir unas 60 donaciones: convocar a unas 215 personas."]
   }
   ```
@@ -991,7 +989,7 @@ recomendaciones a partir de la proyección ya calculada (`api/src/services/asist
     "explicacion": "Entendí que en enero vienen un 20 % menos de donantes.",
     "cambios": ["Enero: un 20 % menos de donantes"],
     "noEntendido": [],
-    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "costos": { "porUnidad": 50000, "porVencida": 50000, "porConvocado": 500 }, "tasaVencimiento": null }
+    "supuestos": { "crecimientoMensual": 0, "escenarioDemanda": 0, "bajas": { "2027-01": 0.2 }, "tasaVencimiento": null }
   }
   ```
   `supuestos` son los actuales con los cambios ya validados. Lo que está fuera de rango, o es un mes que no está en

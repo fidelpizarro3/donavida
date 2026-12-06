@@ -10,7 +10,7 @@
 //     regional: unidades cargadas sin una donación de DonaVida, y transferencias recibidas) y qué parte de lo que entra se
 //     termina venciendo (últimos 90 días)
 //   - del planificador: cuánto crece la demanda por mes, "¿y si sube un X %?", si espera menos donantes algún mes
-//     (vacaciones) y los costos
+//     (vacaciones)
 //
 // Para cada mes, desde hoy hasta completar 6 (el primero, desde hoy hasta fin de mes):
 //   consumo        = usos de los últimos 30 días ÷ 30 × días del mes × (1 + crecimiento)^(meses desde hoy) × (1 + escenario)
@@ -19,7 +19,8 @@
 //   otras fuentes  = lo que llegó por otras fuentes en 30 días ÷ 30 × días del mes × (1 − baja de donantes del mes)
 //   donaciones     = a recibir − otras fuentes − stock útil (solo el primer mes)        (nunca menos de 0)
 //   a convocar     = donaciones ÷ (tasa de presentación × (1 − baja de donantes del mes)), redondeado para arriba
-//   costo          = a recibir × costo por unidad + pérdidas × costo por vencida + convocados × costo por convocado
+// Todo se expresa en unidades y personas: no se estiman costos en pesos, porque dependen de cada institución y no hay
+// una fuente que los respalde.
 // Se calcula por grupo sanguíneo y se suma. Simplificaciones (conservadoras): lo que sobra del stock no pasa al mes
 // siguiente, y el crecimiento de la demanda lo tiene que cubrir DonaVida (las otras fuentes siguen al ritmo de hoy).
 const prisma = require('../lib/prisma');
@@ -34,26 +35,21 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const MINIMO_ENTRADAS = 20; // con menos unidades que esto, la tasa de vencimiento propia no es confiable
 // SUPUESTO mientras no hay historial: qué parte de lo que entra se vence (las plaquetas duran solo 5 días)
 const VENCIMIENTO_POR_DEFECTO = { globulos_rojos: 0.05, plaquetas: 0.15 };
-// Valores de EJEMPLO, en pesos: cada institución carga los suyos
-const COSTOS_POR_DEFECTO = { porUnidad: 50000, porVencida: 50000, porConvocado: 500 };
 const LIMITES = {
   crecimientoMensual: [-0.2, 0.2],
   escenarioDemanda: [-0.5, 1],
   baja: [0, 0.8],
   tasaVencimiento: [0, 0.5],
-  costo: [0, 10000000],
 };
 const NOMBRES_MES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
   'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
 ];
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
-const CAMPOS = ['consumo', 'aRecibir', 'otrasFuentes', 'donaciones', 'perdidas', 'aConvocar', 'costo'];
+const CAMPOS = ['consumo', 'aRecibir', 'otrasFuentes', 'donaciones', 'perdidas', 'aConvocar'];
 
 const pad = (n) => String(n).padStart(2, '0');
 const diasEntre = (desde, hasta) => Math.round((parsearFecha(hasta) - parsearFecha(desde)) / MS_POR_DIA);
-const DINERO = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
-const dinero = (monto) => DINERO.format(monto);
 const conMayuscula = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
 const porcentaje = (fraccion) => `${Math.round(fraccion * 100)} %`;
 const claveDe = (g) => `${g.grupoSanguineo}|${g.factorRh}`;
@@ -88,7 +84,6 @@ function validarSupuestos(datos = {}) {
     crecimientoMensual: datos.crecimientoMensual ?? 0,
     escenarioDemanda: datos.escenarioDemanda ?? 0,
     bajas: {},
-    costos: { ...COSTOS_POR_DEFECTO },
     tasaVencimiento: datos.tasaVencimiento ?? null, // null: se usa la del sistema
   };
   for (const campo of ['crecimientoMensual', 'escenarioDemanda']) {
@@ -105,14 +100,6 @@ function validarSupuestos(datos = {}) {
     if (!enRango(baja, LIMITES.baja)) return { error: `bajas: la de ${mes} tiene que ser un número ${rango(LIMITES.baja)}` };
     if (baja > 0) supuestos.bajas[mes] = baja;
   }
-
-  const costos = datos.costos ?? {};
-  if (costos === null || typeof costos !== 'object' || Array.isArray(costos)) return { error: 'costos tiene que ser un objeto' };
-  for (const campo of Object.keys(COSTOS_POR_DEFECTO)) {
-    if (costos[campo] === undefined) continue;
-    if (!enRango(costos[campo], LIMITES.costo)) return { error: `costos.${campo} tiene que ser un número ${rango(LIMITES.costo)}` };
-    supuestos.costos[campo] = costos[campo];
-  }
   return { supuestos };
 }
 
@@ -122,7 +109,7 @@ const sumar = (filas) => Object.fromEntries(CAMPOS.map((campo) => [campo, filas.
 // (usados y otrasFuentes: unidades en los últimos 30 días). Las cantidades se redondean por grupo (son unidades y
 // personas); los totales son la suma de los grupos
 function proyectar({ grupos, tasaPresentacion, tasaVencimiento, supuestos, hoy }) {
-  const { crecimientoMensual, escenarioDemanda, bajas, costos } = supuestos;
+  const { crecimientoMensual, escenarioDemanda, bajas } = supuestos;
   const periodos = armarPeriodos(hoy).map((periodo, i) => {
     const baja = bajas[periodo.mes] ?? 0;
     const tasa = tasaPresentacion * (1 - baja);
@@ -136,17 +123,15 @@ function proyectar({ grupos, tasaPresentacion, tasaVencimiento, supuestos, hoy }
       const perdidas = Math.round(aRecibir * tasaVencimiento + (i === 0 ? g.seVencenSinUsar : 0));
       // El margen evita que un error de coma flotante sume una persona (3 ÷ 0,3 = 10,000000000000002)
       const aConvocar = Math.ceil(donaciones / tasa - 1e-9);
-      const recibir = Math.round(aRecibir);
       return {
         grupoSanguineo: g.grupoSanguineo,
         factorRh: g.factorRh,
         consumo: Math.round(consumo),
-        aRecibir: recibir,
+        aRecibir: Math.round(aRecibir),
         otrasFuentes: Math.round(otrasFuentes),
         donaciones,
         perdidas,
         aConvocar,
-        costo: recibir * costos.porUnidad + perdidas * costos.porVencida + aConvocar * costos.porConvocado,
       };
     });
     return {
@@ -163,7 +148,7 @@ function proyectar({ grupos, tasaPresentacion, tasaVencimiento, supuestos, hoy }
 }
 
 // El resumen en palabras, armado con reglas a partir de los números (sin IA)
-function resumir({ periodos, total, base, componente, grupo, supuestos }) {
+function resumir({ periodos, total, base, componente, grupo }) {
   const que = componente === 'plaquetas' ? 'plaquetas' : 'glóbulos rojos';
   const deQuien = grupo ? ` de ${grupo.grupoSanguineo}${grupo.factorRh === 'positivo' ? '+' : '−'}` : '';
   const frases = [];
@@ -199,11 +184,8 @@ function resumir({ periodos, total, base, componente, grupo, supuestos }) {
     const aprovechar = delStock > 0
       ? ` ${delStock === 1 ? 'Una es' : `${delStock} son`} del stock de hoy y se vencería${delStock === 1 ? '' : 'n'} antes de usarse: conviene ofrecerla${delStock === 1 ? '' : 's'} a otra institución.`
       : '';
-    frases.push(`Se perderían unas ${total.perdidas} unidades por vencimiento (${dinero(total.perdidas * supuestos.costos.porVencida)}).${aprovechar}`);
+    frases.push(`Se perderían unas ${total.perdidas} unidades por vencimiento.${aprovechar}`);
   }
-
-  const masCaro = periodos.reduce((pico, p) => (p.costo > pico.costo ? p : pico));
-  frases.push(`El mes de mayor gasto es ${masCaro.nombreMes} (${dinero(masCaro.costo)}). Los 6 meses suman ${dinero(total.costo)}.`);
 
   // Qué tan firme es la cuenta
   if (base.usados < 10) {
@@ -305,7 +287,7 @@ async function armarPlanificacion({ idInstitucion, componente, grupo = null, sup
     supuestos,
     periodos,
     total,
-    resumen: resumir({ periodos, total, base, componente, grupo, supuestos }),
+    resumen: resumir({ periodos, total, base, componente, grupo }),
   };
 }
 
@@ -316,6 +298,5 @@ module.exports = {
   armarPeriodos,
   proyectar,
   resumir,
-  COSTOS_POR_DEFECTO,
   VENCIMIENTO_POR_DEFECTO,
 };
