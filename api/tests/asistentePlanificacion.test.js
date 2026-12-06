@@ -45,9 +45,11 @@ const post = (ruta, body, rol) => request(app).post(`/api/panel/planificacion${r
 
 // Lo que devuelve el modelo: un bloque de texto con el JSON
 const respuestaDelModelo = (json, stop_reason = 'end_turn') => ({ stop_reason, content: [{ type: 'text', text: JSON.stringify(json) }] });
-const interpretacion = (cambios = {}) => ({
-  crecimientoMensual: null, escenarioDemanda: null, bajas: [], tasaVencimiento: null,
-  noEntendido: [], explicacion: 'Entendí que en enero vienen menos donantes.', ...cambios,
+// Lo que entiende el modelo: una lista de cambios generales (tipo, valor, meses y el fragmento del texto)
+const cambio = (tipo, valor, meses, fragmento) => ({ tipo, valor, meses, fragmento });
+const interpretacion = (datos = {}) => ({
+  cambios: [], vista: { componente: null, grupo: null }, preguntas: [], noEntendido: [],
+  explicacion: 'Entendí que en enero vienen menos donantes.', ...datos,
 });
 
 beforeEach(() => {
@@ -79,51 +81,137 @@ describe('Los números de un texto (para controlar lo que escribe la IA)', () =>
 });
 
 describe('Lo que entendió la IA → cambios sobre los supuestos', () => {
+  // Con DIA fijo, la proyección va de diciembre de 2026 a mayo de 2027
   const periodos = armarPeriodos(DIA);
+  const aplicar = (cambios, actuales = SUPUESTOS, extra = {}) => aplicarInterpretacion(interpretacion({ cambios, ...extra }), actuales, periodos);
+  const textos = (resultado) => resultado.cambios.map((c) => c.texto);
 
-  test('aplica lo que dijo el planificador y lo cuenta en palabras', () => {
-    const { cambios, supuestos, noEntendido } = aplicarInterpretacion(interpretacion({
-      crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: [{ mes: '2027-01', fraccion: 0.2 }],
-    }), SUPUESTOS, periodos);
-    expect(cambios).toEqual([
-      'La demanda crece un 2 % por mes',
-      'La demanda sube un 10 % en todos los meses',
-      'Enero: un 20 % menos de donantes',
+  test('cada cambio sale en palabras, con el fragmento del texto del que salió', () => {
+    const resultado = aplicar([
+      cambio('crecimiento', 0.02, [], 'crece un 2 % por mes'),
+      cambio('demanda', 0.1, [], 'la demanda sube un 10 %'),
+      cambio('donantes', -0.2, ['2027-01'], 'en enero vienen menos'),
     ]);
-    expect(supuestos).toEqual({
-      ...SUPUESTOS, crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: { '2027-01': 0.2 },
-    });
-    expect(noEntendido).toEqual([]);
+    expect(resultado.cambios).toEqual([
+      { texto: 'La demanda crece un 2 % por mes', fragmento: 'crece un 2 % por mes' },
+      { texto: 'La demanda sube un 10 % en todos los meses', fragmento: 'la demanda sube un 10 %' },
+      { texto: 'Enero: un 20 % menos de donantes', fragmento: 'en enero vienen menos' },
+    ]);
+    expect(resultado.supuestos).toEqual({ ...SUPUESTOS, crecimientoMensual: 0.02, escenarioDemanda: 0.1, bajas: { '2027-01': 0.2 } });
+    expect(resultado.noEntendido).toEqual([]);
+  });
+
+  test('la demanda de algunos meses: un brote, una temporada (también para abajo)', () => {
+    const resultado = aplicar([
+      cambio('demanda', 0.25, ['2027-02', '2027-03', '2027-04'], 'brote de dengue en otoño'),
+      cambio('demanda', -0.15, ['2027-01'], 'en enero hay menos cirugías'),
+    ]);
+    expect(textos(resultado)).toEqual(['De febrero a abril: la demanda sube un 25 %', 'Enero: la demanda baja un 15 %']);
+    expect(resultado.supuestos.demandaPorMes).toEqual({ '2027-01': -0.15, '2027-02': 0.25, '2027-03': 0.25, '2027-04': 0.25 });
+    expect(resultado.supuestos.escenarioDemanda).toBe(0); // no toca los otros meses
+  });
+
+  test('más donantes es un refuerzo; menos, una baja; sin meses, todos los meses', () => {
+    let resultado = aplicar([cambio('donantes', 0.3, ['2027-03'], 'campaña en marzo')]);
+    expect(textos(resultado)).toEqual(['Marzo: un 30 % más de donantes']);
+    expect(resultado.supuestos).toMatchObject({ refuerzos: { '2027-03': 0.3 }, bajas: {} });
+
+    resultado = aplicar([cambio('donantes', -0.1, [], 'en general viene menos gente')]);
+    expect(textos(resultado)).toEqual(['Todos los meses: un 10 % menos de donantes']);
+    expect(Object.keys(resultado.supuestos.bajas)).toEqual(periodos.map((p) => p.mes));
+  });
+
+  test('un mes tiene menos o más donantes, no las dos cosas: el cambio nuevo reemplaza al anterior', () => {
+    const actuales = { ...SUPUESTOS, bajas: { '2027-01': 0.3 } };
+    const { supuestos } = aplicar([cambio('donantes', 0.2, ['2027-01'], 'al final hacemos una colecta en enero')], actuales);
+    expect(supuestos).toMatchObject({ bajas: {}, refuerzos: { '2027-01': 0.2 } });
+  });
+
+  test('"sacá lo de enero": el mismo tipo con 0 vuelve a lo de siempre', () => {
+    const actuales = { ...SUPUESTOS, bajas: { '2027-01': 0.3, '2027-02': 0.1 }, demandaPorMes: { '2027-01': 0.2 } };
+    const resultado = aplicar([
+      cambio('donantes', 0, ['2027-01'], 'sacá lo de enero'),
+      cambio('demanda', 0, ['2027-01'], 'sacá lo de enero'),
+    ], actuales);
+    expect(textos(resultado)).toEqual(['Enero: los donantes de siempre', 'Enero: la demanda de siempre']);
+    expect(resultado.supuestos).toMatchObject({ bajas: { '2027-02': 0.1 }, demandaPorMes: {} });
+  });
+
+  test('las tasas del planificador: vencimiento y presentación', () => {
+    const resultado = aplicar([
+      cambio('vencimiento', 0.1, [], 'se nos vence el 10 %'),
+      cambio('presentacion', 0.3, [], 'vienen 3 de cada 10'),
+      cambio('presentacion', 0.45, [], 'casi la mitad'),
+    ]);
+    expect(textos(resultado)).toEqual([
+      'Se vence el 10 % de lo que entra', 'De cada 10 convocados donan 3', 'Dona el 45 % de los convocados',
+    ]);
+    expect(resultado.supuestos).toMatchObject({ tasaVencimiento: 0.1, tasaPresentacion: 0.45 });
   });
 
   test('lo que no dijo queda como estaba', () => {
     const actuales = { ...SUPUESTOS, crecimientoMensual: 0.05 };
-    const { cambios, supuestos } = aplicarInterpretacion(interpretacion(), actuales, periodos);
+    const { cambios, supuestos } = aplicar([], actuales);
     expect(cambios).toEqual([]);
     expect(supuestos).toEqual(actuales);
   });
 
-  test('un mes fuera de los próximos 6 meses no se aplica: se explica', () => {
-    const { cambios, noEntendido } = aplicarInterpretacion(interpretacion({ bajas: [{ mes: '2027-07', fraccion: 0.3 }] }), SUPUESTOS, periodos);
-    expect(cambios).toEqual([]);
-    expect(noEntendido).toEqual(['2027-07: no está entre los próximos 6 meses']);
+  test('un mes fuera de la proyección no se aplica: se explica cuál es el rango', () => {
+    let resultado = aplicar([cambio('donantes', -0.3, ['2027-07'], 'en las vacaciones de invierno')]);
+    expect(resultado.cambios).toEqual([]);
+    expect(resultado.noEntendido).toEqual([
+      'en las vacaciones de invierno: julio de 2027 no está en la proyección, que va de diciembre de 2026 a mayo de 2027',
+    ]);
+
+    // Si algunos meses están y otros no, se aplican los que están
+    resultado = aplicar([cambio('donantes', -0.2, ['2027-05', '2027-06'], 'mayo y junio')]);
+    expect(textos(resultado)).toEqual(['Mayo: un 20 % menos de donantes']);
+    expect(resultado.noEntendido[0]).toContain('junio de 2027 no está');
   });
 
   test('pasa por las mismas reglas que la carga a mano: lo que está fuera de rango no se aplica', () => {
-    const { cambios, supuestos, noEntendido } = aplicarInterpretacion(interpretacion({
-      crecimientoMensual: 0.5, escenarioDemanda: 0.1, noEntendido: ['el precio del dólar'],
-    }), SUPUESTOS, periodos);
-    expect(cambios).toEqual(['La demanda sube un 10 % en todos los meses']);
-    expect(supuestos.crecimientoMensual).toBe(0);
-    expect(noEntendido).toEqual(['el precio del dólar', 'La demanda crece un 50 % por mes: está fuera de lo que se puede cargar']);
+    const resultado = aplicar([
+      cambio('crecimiento', 0.5, [], 'crece un 50 % por mes'),
+      cambio('demanda', 0.1, [], 'sube un 10 %'),
+      cambio('donantes', -0.9, ['2027-01'], 'en enero no viene casi nadie'),
+    ], SUPUESTOS, { noEntendido: ['el precio del dólar: no es de la planificación'] });
+    expect(textos(resultado)).toEqual(['La demanda sube un 10 % en todos los meses']);
+    expect(resultado.supuestos).toMatchObject({ crecimientoMensual: 0, bajas: {} });
+    expect(resultado.noEntendido).toEqual([
+      'el precio del dólar: no es de la planificación',
+      'La demanda crece un 50 % por mes: está fuera de lo que se puede cargar',
+      'Enero: un 90 % menos de donantes: está fuera de lo que se puede cargar',
+    ]);
+  });
+
+  test('un tipo que no existe o un valor que no es un número se ignoran', () => {
+    const resultado = aplicar([{ tipo: 'clima', valor: 0.2, meses: [], fragmento: 'llueve' }, cambio('demanda', 'mucho', [], 'mucho')]);
+    expect(resultado.cambios).toEqual([]);
+  });
+
+  test('las preguntas (le falta una cantidad) pasan tal cual, como mucho 3', () => {
+    const resultado = aplicar([], SUPUESTOS, { preguntas: ['¿Cuánto sube la demanda por el brote?', '', 'b', 'c', 'd'] });
+    expect(resultado.preguntas).toEqual(['¿Cuánto sube la demanda por el brote?', 'b', 'c']);
+  });
+
+  test.each([
+    [{ componente: 'plaquetas', grupo: 'O-' }, { componente: 'plaquetas', grupo: { grupoSanguineo: 'O', factorRh: 'negativo' } }],
+    [{ componente: null, grupo: 'ab +' }, { componente: null, grupo: { grupoSanguineo: 'AB', factorRh: 'positivo' } }],
+    [{ componente: null, grupo: '0−' }, { componente: null, grupo: { grupoSanguineo: 'O', factorRh: 'negativo' } }],
+    [{ componente: 'plasma', grupo: 'Z+' }, null],
+    [{ componente: null, grupo: null }, null],
+  ])('la vista %j', (vista, esperada) => {
+    expect(aplicar([], SUPUESTOS, { vista }).vista).toEqual(esperada);
   });
 });
 
 describe('Pedido al modelo', () => {
   test('salida estructurada con el esquema, esfuerzo bajo y respaldo del servidor (Opus 5.5)', async () => {
-    mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({ bajas: [{ mes: '2027-01', fraccion: 0.2 }] })));
+    mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({ cambios: [cambio('donantes', -0.2, ['2027-01'], 'en enero vienen un 20 % menos')] })));
     const resultado = await interpretarEscenario({ texto: 'en enero vienen un 20 % menos', supuestos: SUPUESTOS, hoy: DIA });
-    expect(resultado).toMatchObject({ origen: 'ia', modelo: 'claude-opus-5-5', cambios: ['Enero: un 20 % menos de donantes'] });
+    expect(resultado).toMatchObject({
+      origen: 'ia', modelo: 'claude-opus-5-5', cambios: [{ texto: 'Enero: un 20 % menos de donantes', fragmento: 'en enero vienen un 20 % menos' }],
+    });
     const pedido = mockCrear.mock.calls[0][0];
     expect(pedido).toMatchObject({
       model: 'claude-opus-5-5',
@@ -133,6 +221,17 @@ describe('Pedido al modelo', () => {
     });
     expect(pedido.system).toContain('2027-01 (enero)'); // los meses que puede usar
     expect(pedido.messages[0].content).toContain('en enero vienen un 20 % menos');
+  });
+
+  test.each([
+    ['2026-12-06', 'el otoño: 2027-03, 2027-04, 2027-05', 'el invierno: no está en la proyección'],
+    ['2027-05-10', 'el invierno: 2027-06, 2027-07, 2027-08', 'las vacaciones de invierno: 2027-07'],
+  ])('las palabras del calendario se traducen a los meses de la proyección (hoy %s)', async (hoy, una, otra) => {
+    mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion()));
+    await interpretarEscenario({ texto: 'algo', supuestos: SUPUESTOS, hoy });
+    const { system } = mockCrear.mock.calls[0][0];
+    expect(system).toContain(una);
+    expect(system).toContain(otra);
   });
 
   test('con otro modelo sin respaldo del servidor (Haiku) no lo pide', async () => {
@@ -247,15 +346,41 @@ describe('Rutas', () => {
       expect(mockCrear).not.toHaveBeenCalled();
     });
 
-    test('devuelve lo que entendió, sin aplicar nada', async () => {
-      mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({ escenarioDemanda: 0.1 })));
-      const res = await post('/escenario', { texto: '¿y si la demanda sube un 10 %?', supuestos: { crecimientoMensual: 0.01 } });
+    test('devuelve lo que entendió y su efecto, sin aplicar nada', async () => {
+      mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({ cambios: [cambio('demanda', 0.5, [], 'sube a la mitad más')] })));
+      const res = await post('/escenario', { texto: '¿y si la demanda sube un 50 %?', supuestos: { crecimientoMensual: 0.01 } });
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({
         origen: 'ia',
-        cambios: ['La demanda sube un 10 % en todos los meses'],
-        supuestos: { crecimientoMensual: 0.01, escenarioDemanda: 0.1 },
+        cambios: [{ texto: 'La demanda sube un 50 % en todos los meses', fragmento: 'sube a la mitad más' }],
+        supuestos: { crecimientoMensual: 0.01, escenarioDemanda: 0.5 },
+        vista: null,
+        preguntas: [],
       });
+      // El efecto: la misma cuenta con los supuestos de hoy y con los del escenario
+      const { antes, despues } = res.body.impacto;
+      expect(Object.keys(antes)).toEqual(['consumo', 'donaciones', 'aConvocar', 'perdidas', 'mesQueMasPide']);
+      expect(despues.consumo).toBeGreaterThan(antes.consumo);
+      expect(despues.aConvocar).toBeGreaterThan(antes.aConvocar);
+      expect(antes.mesQueMasPide).toMatchObject({ mes: expect.stringMatching(/^\d{4}-\d{2}$/), nombreMes: expect.any(String) });
+    });
+
+    test('si nombra un componente o un grupo, el efecto se calcula sobre lo que va a mirar', async () => {
+      mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({
+        cambios: [cambio('demanda', 0.2, [], 'sube un 20 %')], vista: { componente: 'plaquetas', grupo: 'O+' },
+      })));
+      const res = await post('/escenario', { texto: 'plaquetas O+ con un 20 % más de demanda', componente: 'globulos_rojos' });
+      expect(res.body.vista).toEqual({ componente: 'plaquetas', grupo: { grupoSanguineo: 'O', factorRh: 'positivo' } });
+      // Las consultas del efecto son de plaquetas
+      const componentes = prisma.movimientoUnidad.count.mock.calls.map(([c]) => c.where.unidad.componente);
+      expect(componentes).toContain('plaquetas');
+    });
+
+    test('si le falta una cantidad, pregunta y no calcula ningún efecto', async () => {
+      mockCrear.mockResolvedValue(respuestaDelModelo(interpretacion({ preguntas: ['¿Cuánto esperás que suba la demanda por el brote?'] })));
+      const res = await post('/escenario', { texto: 'va a haber un brote de dengue' });
+      expect(res.body).toMatchObject({ cambios: [], preguntas: ['¿Cuánto esperás que suba la demanda por el brote?'], impacto: null });
+      expect(prisma.movimientoUnidad.count).not.toHaveBeenCalled();
     });
 
     test('si la IA falla: 502 ERROR_IA, para cargarlo a mano', async () => {

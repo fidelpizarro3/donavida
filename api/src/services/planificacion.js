@@ -9,16 +9,21 @@
 //   - del sistema: lo que llegó por otras fuentes en los últimos 30 días (colectas, reposición de familiares, el centro
 //     regional: unidades cargadas sin una donación de DonaVida, y transferencias recibidas) y qué parte de lo que entra se
 //     termina venciendo (últimos 90 días)
-//   - del planificador: cuánto crece la demanda por mes, "¿y si sube un X %?", si espera menos donantes algún mes
-//     (vacaciones)
+//   - del planificador (a mano o con el asistente con IA):
+//       · demanda: cuánto crece por mes, "¿y si sube un X %?" en todos los meses, y cambios de un mes puntual
+//         (un brote, una temporada de cirugías)
+//       · donantes: los meses con menos (vacaciones) o con más (una campaña, una colecta)
+//       · qué parte de lo que entra se vence y de cada 10 convocados cuántos donan, si no quiere usar las del sistema
 //
 // Para cada mes, desde hoy hasta completar 6 (el primero, desde hoy hasta fin de mes):
-//   consumo        = usos de los últimos 30 días ÷ 30 × días del mes × (1 + crecimiento)^(meses desde hoy) × (1 + escenario)
+//   demanda del mes = (1 + crecimiento)^(meses desde hoy) × (1 + escenario) × (1 + cambio de la demanda de ese mes)
+//   donantes del mes = (1 − baja de ese mes) × (1 + refuerzo de ese mes)       (1 = los de siempre)
+//   consumo        = usos de los últimos 30 días ÷ 30 × días del mes × demanda del mes
 //   a recibir      = consumo ÷ (1 − tasa de vencimiento)        (para usar 100, si se vence el 5 %, hay que recibir 105)
 //   pérdidas       = a recibir × tasa de vencimiento (+ el primer mes, el stock de hoy que se vence sin usarse)
-//   otras fuentes  = lo que llegó por otras fuentes en 30 días ÷ 30 × días del mes × (1 − baja de donantes del mes)
+//   otras fuentes  = lo que llegó por otras fuentes en 30 días ÷ 30 × días del mes × donantes del mes
 //   donaciones     = a recibir − otras fuentes − stock útil (solo el primer mes)        (nunca menos de 0)
-//   a convocar     = donaciones ÷ (tasa de presentación × (1 − baja de donantes del mes)), redondeado para arriba
+//   a convocar     = donaciones ÷ (tasa de presentación × donantes del mes, como mucho 1), redondeado para arriba
 // Todo se expresa en unidades y personas: no se estiman costos en pesos, porque dependen de cada institución y no hay
 // una fuente que los respalde.
 // Se calcula por grupo sanguíneo y se suma. Simplificaciones (conservadoras): lo que sobra del stock no pasa al mes
@@ -38,8 +43,14 @@ const VENCIMIENTO_POR_DEFECTO = { globulos_rojos: 0.05, plaquetas: 0.15 };
 const LIMITES = {
   crecimientoMensual: [-0.2, 0.2],
   escenarioDemanda: [-0.5, 1],
-  baja: [0, 0.8],
   tasaVencimiento: [0, 0.5],
+  tasaPresentacion: [0.05, 1],
+};
+// Los supuestos de un mes puntual: { "YYYY-MM": fracción }. Un 0 no cambia nada y no se guarda
+const POR_MES = {
+  bajas: [0, 0.8], // menos donantes (vacaciones)
+  refuerzos: [0, 1], // más donantes (una campaña, una colecta)
+  demandaPorMes: [-0.5, 1], // la demanda de ese mes sube o baja (un brote, menos cirugías)
 };
 const NOMBRES_MES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -84,21 +95,30 @@ function validarSupuestos(datos = {}) {
     crecimientoMensual: datos.crecimientoMensual ?? 0,
     escenarioDemanda: datos.escenarioDemanda ?? 0,
     bajas: {},
+    refuerzos: {},
+    demandaPorMes: {},
     tasaVencimiento: datos.tasaVencimiento ?? null, // null: se usa la del sistema
+    tasaPresentacion: datos.tasaPresentacion ?? null, // null: se usa la del sistema
   };
   for (const campo of ['crecimientoMensual', 'escenarioDemanda']) {
     if (!enRango(supuestos[campo], LIMITES[campo])) return { error: `${campo} tiene que ser un número ${rango(LIMITES[campo])}` };
   }
-  if (supuestos.tasaVencimiento !== null && !enRango(supuestos.tasaVencimiento, LIMITES.tasaVencimiento)) {
-    return { error: `tasaVencimiento tiene que ser un número ${rango(LIMITES.tasaVencimiento)}` };
+  for (const campo of ['tasaVencimiento', 'tasaPresentacion']) {
+    if (supuestos[campo] !== null && !enRango(supuestos[campo], LIMITES[campo])) {
+      return { error: `${campo} tiene que ser un número ${rango(LIMITES[campo])}` };
+    }
   }
 
-  const bajas = datos.bajas ?? {};
-  if (bajas === null || typeof bajas !== 'object' || Array.isArray(bajas)) return { error: 'bajas tiene que ser un objeto { "YYYY-MM": fracción }' };
-  for (const [mes, baja] of Object.entries(bajas)) {
-    if (!MES_VALIDO.test(mes)) return { error: `bajas: "${mes}" no es un mes válido (YYYY-MM)` };
-    if (!enRango(baja, LIMITES.baja)) return { error: `bajas: la de ${mes} tiene que ser un número ${rango(LIMITES.baja)}` };
-    if (baja > 0) supuestos.bajas[mes] = baja;
+  for (const [campo, limites] of Object.entries(POR_MES)) {
+    const valores = datos[campo] ?? {};
+    if (valores === null || typeof valores !== 'object' || Array.isArray(valores)) {
+      return { error: `${campo} tiene que ser un objeto { "YYYY-MM": fracción }` };
+    }
+    for (const [mes, valor] of Object.entries(valores)) {
+      if (!MES_VALIDO.test(mes)) return { error: `${campo}: "${mes}" no es un mes válido (YYYY-MM)` };
+      if (!enRango(valor, limites)) return { error: `${campo}: la de ${mes} tiene que ser un número ${rango(limites)}` };
+      if (valor !== 0) supuestos[campo][mes] = valor;
+    }
   }
   return { supuestos };
 }
@@ -109,15 +129,19 @@ const sumar = (filas) => Object.fromEntries(CAMPOS.map((campo) => [campo, filas.
 // (usados y otrasFuentes: unidades en los últimos 30 días). Las cantidades se redondean por grupo (son unidades y
 // personas); los totales son la suma de los grupos
 function proyectar({ grupos, tasaPresentacion, tasaVencimiento, supuestos, hoy }) {
-  const { crecimientoMensual, escenarioDemanda, bajas } = supuestos;
+  const { crecimientoMensual, escenarioDemanda, bajas = {}, refuerzos = {}, demandaPorMes = {} } = supuestos;
   const periodos = armarPeriodos(hoy).map((periodo, i) => {
     const baja = bajas[periodo.mes] ?? 0;
-    const tasa = tasaPresentacion * (1 - baja);
-    const factor = (1 + crecimientoMensual) ** i * (1 + escenarioDemanda);
+    const refuerzo = refuerzos[periodo.mes] ?? 0;
+    const cambioDemanda = demandaPorMes[periodo.mes] ?? 0;
+    const donantes = (1 - baja) * (1 + refuerzo);
+    // Nadie dona más de una vez por convocatoria: la tasa no pasa de 1
+    const tasa = Math.min(1, tasaPresentacion * donantes);
+    const factor = (1 + crecimientoMensual) ** i * (1 + escenarioDemanda) * (1 + cambioDemanda);
     const porGrupo = grupos.map((g) => {
       const consumo = (g.usados / DIAS_CONSUMO) * periodo.dias * factor;
       const aRecibir = consumo / (1 - tasaVencimiento);
-      const otrasFuentes = (g.otrasFuentes / DIAS_CONSUMO) * periodo.dias * (1 - baja);
+      const otrasFuentes = (g.otrasFuentes / DIAS_CONSUMO) * periodo.dias * donantes;
       const stockUtil = i === 0 ? g.utiles : 0;
       const donaciones = Math.round(Math.max(0, aRecibir - otrasFuentes - stockUtil));
       const perdidas = Math.round(aRecibir * tasaVencimiento + (i === 0 ? g.seVencenSinUsar : 0));
@@ -137,6 +161,8 @@ function proyectar({ grupos, tasaPresentacion, tasaVencimiento, supuestos, hoy }
     return {
       ...periodo,
       baja,
+      refuerzo,
+      cambioDemanda,
       tasaPresentacion: tasa,
       ...sumar(porGrupo),
       // Del stock de hoy, lo que se vencería antes de usarse (solo cuenta el primer mes)
@@ -172,7 +198,11 @@ function resumir({ periodos, total, base, componente, grupo }) {
 
   const masPide = periodos.reduce((pico, p) => (p.aConvocar > pico.aConvocar ? p : pico));
   if (masPide.aConvocar > 0) {
-    const porque = masPide.baja > 0 ? `, porque se espera un ${porcentaje(masPide.baja)} menos de donantes` : '';
+    const motivos = [
+      ...(masPide.baja > 0 ? [`un ${porcentaje(masPide.baja)} menos de donantes`] : []),
+      ...(masPide.cambioDemanda > 0 ? [`un ${porcentaje(masPide.cambioDemanda)} más de demanda`] : []),
+    ];
+    const porque = motivos.length > 0 ? `, porque se espera ${motivos.join(' y ')}` : '';
     frases.push(
       `${conMayuscula(masPide.nombreMes)} es el mes que más pide: hay que convocar a ${masPide.aConvocar} personas${porque}. ` +
       'Conviene convocar antes o pedir unidades a la red.'
@@ -244,17 +274,23 @@ async function contarOtrasFuentes(idInstitucion, componente) {
   return porGrupo;
 }
 
-// La proyección completa. grupo: { grupoSanguineo, factorRh } para ver uno solo, o null para todos
-async function armarPlanificacion({ idInstitucion, componente, grupo = null, supuestos }) {
-  const hoy = obtenerFechaHoy();
+// Los datos del sistema de los que sale la proyección (no dependen de los supuestos: se consultan una vez)
+async function cargarDatos(idInstitucion, componente) {
   const [cuadro, vencimientoSistema, otrasFuentes] = await Promise.all([
     armarCuadro(idInstitucion, componente),
     estimarTasaVencimiento(idInstitucion, componente),
     contarOtrasFuentes(idInstitucion, componente),
   ]);
-  const tasaVencimiento = supuestos.tasaVencimiento === null
-    ? vencimientoSistema
-    : { tasa: supuestos.tasaVencimiento, segun: 'planificador' };
+  return { cuadro, vencimientoSistema, otrasFuentes };
+}
+
+// La proyección con los datos ya cargados. Las tasas del sistema se reemplazan por las del planificador si las cargó
+function calcularPlanificacion({ cuadro, vencimientoSistema, otrasFuentes }, { componente, grupo, supuestos, hoy }) {
+  const delPlanificador = (tasa) => ({ tasa, segun: 'planificador' });
+  const tasaVencimiento = supuestos.tasaVencimiento === null ? vencimientoSistema : delPlanificador(supuestos.tasaVencimiento);
+  const tasaPresentacion = (supuestos.tasaPresentacion ?? null) === null
+    ? cuadro.tasaPresentacion
+    : delPlanificador(supuestos.tasaPresentacion);
 
   const grupos = cuadro.grupos
     .filter((g) => !grupo || claveDe(g) === claveDe(grupo))
@@ -271,12 +307,12 @@ async function armarPlanificacion({ idInstitucion, componente, grupo = null, sup
     diasConsumo: DIAS_CONSUMO,
     usados: grupos.reduce((suma, g) => suma + g.usados, 0),
     otrasFuentes: grupos.reduce((suma, g) => suma + g.otrasFuentes, 0),
-    tasaPresentacion: cuadro.tasaPresentacion,
+    tasaPresentacion,
     tasaVencimiento,
     grupos,
   };
   const { periodos, total } = proyectar({
-    grupos, tasaPresentacion: cuadro.tasaPresentacion.tasa, tasaVencimiento: tasaVencimiento.tasa, supuestos, hoy,
+    grupos, tasaPresentacion: tasaPresentacion.tasa, tasaVencimiento: tasaVencimiento.tasa, supuestos, hoy,
   });
 
   return {
@@ -291,12 +327,36 @@ async function armarPlanificacion({ idInstitucion, componente, grupo = null, sup
   };
 }
 
+// La proyección completa. grupo: { grupoSanguineo, factorRh } para ver uno solo, o null para todos
+async function armarPlanificacion({ idInstitucion, componente, grupo = null, supuestos }) {
+  const datos = await cargarDatos(idInstitucion, componente);
+  return calcularPlanificacion(datos, { componente, grupo, supuestos, hoy: obtenerFechaHoy() });
+}
+
+// Los números que cambian con un escenario: el total de los 6 meses y el mes que más pide
+function indicadores(plan) {
+  const masPide = plan.periodos.reduce((pico, p) => (p.aConvocar > pico.aConvocar ? p : pico));
+  const { consumo, donaciones, aConvocar, perdidas } = plan.total;
+  return { consumo, donaciones, aConvocar, perdidas, mesQueMasPide: { mes: masPide.mes, nombreMes: masPide.nombreMes, aConvocar: masPide.aConvocar } };
+}
+
+// Cuánto cambia la proyección con un escenario, antes de aplicarlo: la misma cuenta con los supuestos de hoy y con
+// los del escenario, sobre los mismos datos
+async function compararEscenario({ idInstitucion, componente, grupo = null, actuales, nuevos }) {
+  const datos = await cargarDatos(idInstitucion, componente);
+  const hoy = obtenerFechaHoy();
+  const con = (supuestos) => indicadores(calcularPlanificacion(datos, { componente, grupo, supuestos, hoy }));
+  return { antes: con(actuales), despues: con(nuevos) };
+}
+
 module.exports = {
   armarPlanificacion,
+  compararEscenario,
   validarSupuestos,
   // Lógica pura, exportada para los tests
   armarPeriodos,
   proyectar,
   resumir,
   VENCIMIENTO_POR_DEFECTO,
+  NOMBRES_MES,
 };
