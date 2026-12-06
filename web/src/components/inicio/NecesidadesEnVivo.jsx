@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useEnVivo, distanciaKm, kmLegible } from './enVivo'
 import { COMPONENTES, grupoConFactor } from '../necesidades/textos'
 import { pedirUbicacion } from '../ubicacion'
+import { HeartPulse, MapPin } from 'lucide-react'
 
 const CAMBIAR_CADA_MS = 6000
 
@@ -49,7 +50,7 @@ export function NecesidadesEnVivo({ apiUrl }) {
   if (cantidad === 0) {
     return (
       <div className="necesidad-demo necesidad-demo-vacia">
-        <span className="necesidad-demo-icono" aria-hidden="true">💚</span>
+        <span className="necesidad-demo-icono" aria-hidden="true"><HeartPulse size={28} /></span>
         <strong>Hoy no hay pedidos abiertos</strong>
         <small>Gracias a los donantes, todos los hospitales de la red están cubiertos.</small>
         <div className="aviso-flotante">
@@ -104,7 +105,7 @@ export function NecesidadesEnVivo({ apiUrl }) {
           )}
           {!ubicacion && (
             <button type="button" className="btn-link" onClick={usarUbicacion} disabled={pidiendo}>
-              {pidiendo ? 'Buscando...' : '📍 ¿A cuántos km estoy?'}
+              {pidiendo ? 'Buscando...' : <><MapPin size={16} className="ico" aria-hidden="true" /> ¿A cuántos km estoy?</>}
             </button>
           )}
         </div>

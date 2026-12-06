@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Check, MailCheck } from 'lucide-react'
 
 // El token de activación llega de dos formas:
 // - por el enlace del correo, que abre la app con ?token=... (tokenInicial + activarAlCargar):
@@ -64,7 +65,7 @@ export function VerificarEmail({ tokenInicial = '', activarAlCargar = false, ema
   if (verificado) {
     return (
       <div className="card card-centrada">
-        <div className="icono-estado icono-exito" aria-hidden="true">✓</div>
+        <div className="icono-estado icono-exito" aria-hidden="true"><Check size={30} /></div>
         <h2>¡Cuenta activada!</h2>
         <p className="texto-suave">Ya podés iniciar sesión y completar tu perfil de donante.</p>
         <button type="button" className="btn btn-primary btn-grande" onClick={() => onIrALogin(email)}>
@@ -76,7 +77,7 @@ export function VerificarEmail({ tokenInicial = '', activarAlCargar = false, ema
 
   return (
     <div className="card card-centrada">
-      <div className="icono-estado" aria-hidden="true">✉</div>
+      <div className="icono-estado" aria-hidden="true"><MailCheck size={28} /></div>
       <h2>Activá tu cuenta</h2>
 
       {error && <div className="alert alert-danger">{error}</div>}

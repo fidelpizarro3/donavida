@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { fechaLegible } from '../necesidades/textos'
 import { partesDeFecha, RESULTADOS_DONACION, guardarSinConexion, leerSinConexion } from './textos'
 import { descargarArchivo } from '../carne/textos'
+import { CircleCheck } from 'lucide-react'
 
 const CLAVE_SIN_CONEXION = 'donavida_historial'
 
@@ -87,7 +88,7 @@ export function HistorialDonante({ token, apiUrl, actualizar = 0 }) {
         </div>
         <div className={`historial-proxima ${habilitado ? 'historial-proxima-ok' : ''}`}>
           {habilitado ? (
-            <><strong>✓ Podés donar</strong><span>Te avisamos cuando un hospital cercano te necesite</span></>
+            <><strong><CircleCheck size={16} className="ico" aria-hidden="true" /> Podés donar</strong><span>Te avisamos cuando un hospital cercano te necesite</span></>
           ) : aptoDesde ? (
             <><strong>Podés volver a donar desde el {fechaLegible(aptoDesde)}</strong><span>Entre donaciones tienen que pasar 56 días</span></>
           ) : (

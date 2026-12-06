@@ -3,6 +3,7 @@ import { COMPONENTES, ESTADOS, CUBIERTA_CON, grupoConFactor, fechaLegible } from
 import { CoberturaNecesidad } from './CoberturaNecesidad'
 import { ConvocatoriaNecesidad } from './ConvocatoriaNecesidad'
 import { ConvocatoriasNecesidad } from './ConvocatoriasNecesidad'
+import { CircleCheck } from 'lucide-react'
 
 // Una necesidad: qué se pide, cuánto falta (barra de progreso) y, si está abierta,
 // los botones para convocar donantes, corregir la cantidad o cerrarla a mano.
@@ -55,7 +56,7 @@ export function TarjetaNecesidad({
         </span>
       </div>
       {/* TAREA-13, criterio: la necesidad cerrada queda en el historial indicando cómo se cubrió */}
-      {necesidad.cubiertaCon && <p className="necesidad-cubierta-con">✓ {CUBIERTA_CON[necesidad.cubiertaCon]}</p>}
+      {necesidad.cubiertaCon && <p className="necesidad-cubierta-con"><CircleCheck size={16} className="ico" aria-hidden="true" /> {CUBIERTA_CON[necesidad.cubiertaCon]}</p>}
 
       {!pasoConvocatoria && (
         <ConvocatoriasNecesidad

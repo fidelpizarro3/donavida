@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { leerQrDeArchivo, leerQrDeVideo } from './qr'
 import { CODIGO_QR, normalizarCodigo } from './textos'
+import { Camera, ImageUp } from 'lucide-react'
 
 const NO_ES_DE_DONAVIDA = 'Ese QR no es de un carné de DonaVida.'
 const CADA_MS = 200 // cada cuánto se mira el video buscando un QR
@@ -181,10 +182,10 @@ export function LectorQr({ onCodigo }) {
           onClick={camara ? apagarCamara : prenderCamara}
           disabled={buscando || pidiendoCamara}
         >
-          {camara ? 'Apagar la cámara' : '📷 Usar la cámara'}
+          {camara ? 'Apagar la cámara' : <><Camera size={16} className="ico" aria-hidden="true" /> Usar la cámara</>}
         </button>
         <button type="button" className="btn btn-secondary btn-chico" onClick={() => archivoRef.current.click()} disabled={buscando}>
-          🖼️ Elegir una imagen
+          <ImageUp size={16} className="ico" aria-hidden="true" /> Elegir una imagen
         </button>
         <input ref={archivoRef} type="file" accept="image/*" hidden onChange={elegirArchivo} />
       </div>
