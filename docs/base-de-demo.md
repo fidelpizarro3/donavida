@@ -28,7 +28,7 @@ La clave de todos es `Demo2026`.
 | `altovalle@demo.test` | Hospital Comunitario Alto Valle (Cipolletti) |
 | `confluencia@demo.test` | Centro de Hemoterapia Confluencia (Plottier): banco de sangre, presta a los hospitales |
 | `ruta7@demo.test` | Clínica Ruta 7 (Centenario): pidió el alta y todavía no está aprobada |
-| `lucia@demo.test` | Donante O+, donó 3 veces y tiene **turno hoy** en el Regional |
+| `lucia@demo.test` | Donante O+, donó 2 veces este año y tiene **turno hoy** en el Regional |
 | `martin@demo.test` | Donante O+: ayer le llegó una **alerta** que todavía no contestó |
 | `sofia@demo.test` | Donante B+: **donó hace 20 días**, todavía no puede volver a donar |
 | `diego@demo.test` | Donante O+: **se tatuó** hace 2 meses, diferido por el cuestionario |
@@ -77,14 +77,14 @@ Los scripts están en `api/scripts/demo/`:
 - correos `@demo.test`, un dominio reservado: nunca le llega un correo a una persona real.
 
 **La simulación avanza día por día y respeta las reglas del sistema:**
-- convoca solo a donantes con grupo compatible, habilitados (cuestionario respondido, 56 días desde la última donación y sin diferimientos), con las alertas activas, dentro de los 20 km y con menos de 4 alertas en el mes;
+- convoca solo a donantes con grupo compatible, habilitados (cuestionario respondido, 2 meses desde la última donación, sin pasar el tope del año y sin diferimientos), con las alertas activas, dentro de los 20 km y con menos de 4 alertas en el mes;
 - recorta cada convocatoria al cupo libre de la agenda y a lo que falta;
 - el que acepta reserva un turno con lugar. Ese día dona, no pasa el control médico o no viene;
 - cada donación crea su unidad y suma a la necesidad; cuando se completa, la necesidad se cierra y se cancelan las alertas de los que todavía no habían ido;
 - las unidades vencen a los 42 días (glóbulos rojos) o a los 5 (plaquetas): se usa primero la que vence antes, y las vencidas se descartan unos días después;
 - las transferencias pasan por pendiente, aceptada y recibida, o se rechazan o vencen. Solo se presta lo que deja a la otra institución por encima de su mínimo.
 
-**Lo que hace el sistema se hace con sus propias funciones:** el cuestionario de aptitud, los 56 días después de cada donación, el "no apto" del control médico y las transferencias de hoy.
+**Lo que hace el sistema se hace con sus propias funciones:** el cuestionario de aptitud, los 2 meses después de cada donación (y el tope del año), el "no apto" del control médico y las transferencias de hoy.
 
 **Al final, el script verifica con las funciones de la API** que cada pantalla muestre lo que dice esta guía. También revisa que, al arrancar, la API no tenga nada vencido sin marcar.
 
