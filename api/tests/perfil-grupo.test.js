@@ -18,7 +18,7 @@ const patch = (body, token = TOKEN) =>
   request(app).patch('/api/donantes/perfil').set('Authorization', `Bearer ${token}`).send(body);
 
 // Un donante como lo devuelve la base (con su usuario, para armar el perfil)
-const donante = (grupoSanguineo = null, factorRh = null) => ({
+const donante = (grupoSanguineo = null, factorRh = null, grupoVerificado = false) => ({
   idDonante: '22222222-2222-4222-8222-222222222222',
   idUsuario: ID_USUARIO,
   documento: '30111222',
@@ -26,6 +26,7 @@ const donante = (grupoSanguineo = null, factorRh = null) => ({
   sexo: 'femenino',
   grupoSanguineo,
   factorRh,
+  grupoVerificado,
   contactoHoraDesde: null,
   contactoHoraHasta: null,
   alertasPausadasHasta: null,
@@ -53,38 +54,49 @@ describe('El donante que no sabía su grupo lo puede declarar en el perfil', () 
     expect(res.body).toMatchObject({ grupoSanguineo: 'O', factorRh: 'positivo' });
   });
 
-  test('solo se guarda si todavía no tenía grupo (chequeo y cambio en una sola operación)', async () => {
+  test('se guarda mientras ningún laboratorio lo haya verificado (chequeo y cambio en una sola operación)', async () => {
     prisma.donante.updateMany.mockResolvedValue({ count: 1 });
     await patch({ grupoSanguineo: 'AB', factorRh: 'negativo' });
     expect(prisma.donante.updateMany).toHaveBeenCalledWith({
-      where: { idUsuario: ID_USUARIO, grupoSanguineo: null },
+      where: { idUsuario: ID_USUARIO, grupoVerificado: false },
       data: { grupoSanguineo: 'AB', factorRh: 'negativo' },
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
+
+  test('el que declaró un grupo lo puede corregir: todavía no lo verificó ningún laboratorio', async () => {
+    prisma.donante.updateMany.mockResolvedValue({ count: 1 });
+    prisma.donante.update.mockResolvedValue(donante('A', 'negativo'));
+    const res = await patch({ grupoSanguineo: 'A', factorRh: 'negativo' });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ grupoSanguineo: 'A', factorRh: 'negativo', grupoVerificado: false });
+  });
 });
 
-describe('Una vez cargado no se puede cambiar', () => {
-  test('si ya tenía grupo (del registro, del perfil o de una donación) → 409 y no cambia nada', async () => {
+describe('El grupo que determinó un laboratorio no se puede cambiar', () => {
+  test('si un laboratorio ya lo verificó en una donación → 409 y no cambia nada', async () => {
     prisma.donante.updateMany.mockResolvedValue({ count: 0 });
-    prisma.donante.findUnique.mockResolvedValue(donante('A', 'negativo'));
+    prisma.donante.findUnique.mockResolvedValue(donante('A', 'negativo', true));
     const res = await patch({ grupoSanguineo: 'O', factorRh: 'positivo' });
     expect(res.status).toBe(409);
-    expect(res.body.error).toEqual({ codigo: 'CONFLICTO', mensaje: 'Tu grupo sanguíneo ya está cargado y no se puede cambiar' });
+    expect(res.body.error).toEqual({
+      codigo: 'CONFLICTO', mensaje: 'Tu grupo sanguíneo ya lo determinó el laboratorio en una donación: no se puede cambiar',
+    });
     expect(prisma.donante.update).not.toHaveBeenCalled();
   });
 
   test('si en el mismo pedido viene otro dato, tampoco se guarda ese dato', async () => {
     prisma.donante.updateMany.mockResolvedValue({ count: 0 });
-    prisma.donante.findUnique.mockResolvedValue(donante('A', 'negativo'));
+    prisma.donante.findUnique.mockResolvedValue(donante('A', 'negativo', true));
     const res = await patch({ grupoSanguineo: 'O', factorRh: 'positivo', avisoEmail: false });
     expect(res.status).toBe(409);
     expect(prisma.donante.update).not.toHaveBeenCalled();
   });
 
-  test('dos pedidos a la vez con grupos distintos: se guarda uno solo', async () => {
+  test('si justo se registra la donación, el pedido no pisa el grupo del laboratorio', async () => {
+    // El pedido llega después de que la donación dejó el grupo verificado: el cambio no encuentra fila
     prisma.donante.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
-    prisma.donante.findUnique.mockResolvedValue(donante('O', 'positivo'));
+    prisma.donante.findUnique.mockResolvedValue(donante('O', 'positivo', true));
     const [a, b] = await Promise.all([
       patch({ grupoSanguineo: 'O', factorRh: 'positivo' }),
       patch({ grupoSanguineo: 'B', factorRh: 'negativo' }),

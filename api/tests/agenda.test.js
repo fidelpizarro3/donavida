@@ -40,7 +40,7 @@ const { enviarCorreoRecordatorio } = require('../src/lib/correo');
 const app = require('../src/app');
 const { enviarRecordatorios, fechaConDia } = require('../src/services/recordatorios');
 const { obtenerFechaHoy } = require('../src/utils/validaciones');
-const { parsearFecha } = require('../src/utils/formateadores');
+const { parsearFecha, formatearFecha } = require('../src/utils/formateadores');
 
 const ID_USUARIO = '11111111-1111-4111-8111-111111111111';
 const ID_DONANTE = '22222222-2222-4222-8222-222222222222';
@@ -79,7 +79,8 @@ const turno = (datos = {}) => ({
   codigoQr: 'qr',
   franjaHoraria: FRANJA,
   alerta: { convocatoria: { idNecesidad: ID_NECESIDAD, necesidad: NECESIDAD } },
-  donante: { idDonante: ID_DONANTE, grupoSanguineo: 'O', factorRh: 'negativo', documento: '30111222', usuario: { nombre: 'Ana', apellido: 'Paz' } },
+  // Ya donó antes: su grupo lo verificó un laboratorio
+  donante: { idDonante: ID_DONANTE, grupoSanguineo: 'O', factorRh: 'negativo', grupoVerificado: true, documento: '30111222', usuario: { nombre: 'Ana', apellido: 'Paz' } },
   ...datos,
 });
 
@@ -272,14 +273,40 @@ describe('DV-11: registro de la donación', () => {
     expect(prisma.alerta.updateManyAndReturn).toHaveBeenCalled(); // el agradecimiento, después de guardar
   });
 
-  test('si no sabía su grupo, hay que confirmarlo y se completa', async () => {
-    prisma.turno.findFirst.mockResolvedValue(turno({ franjaHoraria: { ...FRANJA, fecha: HOY }, donante: { grupoSanguineo: null, factorRh: null } }));
+  test('si no sabía su grupo, hay que cargar el del laboratorio y se completa', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno({ franjaHoraria: { ...FRANJA, fecha: HOY }, donante: { grupoSanguineo: null, factorRh: null, grupoVerificado: false } }));
     expect((await registrar({ resultado: 'realizada' })).status).toBe(400);
 
     const res = await registrar({ resultado: 'realizada', grupoSanguineo: 'A', factorRh: 'positivo' });
     expect(res.status).toBe(201);
     expect(prisma.donacion.create.mock.calls.at(-1)[0].data).toMatchObject({ grupoConfirmado: 'A', factorRhConfirmado: 'positivo' });
     expect(registrarDonacion).toHaveBeenCalledWith(ID_DONANTE, expect.objectContaining({ grupoSanguineo: 'A', factorRh: 'positivo' }));
+  });
+
+  test('un grupo declarado no alcanza para rotular la unidad: va el del laboratorio, aunque sea otro', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno({ franjaHoraria: { ...FRANJA, fecha: HOY }, donante: { grupoSanguineo: 'O', factorRh: 'positivo', grupoVerificado: false } }));
+    const sinGrupo = await registrar({ resultado: 'realizada' });
+    expect(sinGrupo.status).toBe(400);
+    expect(sinGrupo.body.error.mensaje).toContain('declarado');
+
+    registrarDonacion.mockResolvedValue({
+      aptoDesde: '2099-03-01',
+      grupo: { grupoSanguineo: 'A', factorRh: 'positivo', corregido: true, anterior: { grupoSanguineo: 'O', factorRh: 'positivo', verificado: false } },
+    });
+    const res = await registrar({ resultado: 'realizada', grupoSanguineo: 'A', factorRh: 'positivo' });
+    expect(res.status).toBe(201);
+    expect(registrarIngresoUnidad).toHaveBeenCalledWith(expect.objectContaining({ grupoSanguineo: 'A', factorRh: 'positivo' }), prisma);
+    // El hospital se entera de que el grupo declarado estaba mal
+    expect(res.body.grupo).toMatchObject({ corregido: true, anterior: { grupoSanguineo: 'O' } });
+  });
+
+  test('de un turno espontáneo, la unidad va al stock pero no suma a ninguna necesidad', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno({ franjaHoraria: { ...FRANJA, fecha: HOY }, idAlerta: null, alerta: null }));
+    const res = await registrar({ resultado: 'realizada' });
+    expect(res.status).toBe(201);
+    expect(registrarIngresoUnidad).toHaveBeenCalled();
+    expect(registrarDonacion).toHaveBeenCalled();
+    expect(prisma.necesidad.updateMany).not.toHaveBeenCalled();
   });
 
   test('si lo rechaza el control médico: queda registrado pero no genera unidad ni espera', async () => {
@@ -311,10 +338,137 @@ describe('DV-11: registro de la donación', () => {
   });
 });
 
+describe('Turno espontáneo: reservar sin que lo convoquen', () => {
+  const ID_OTRA_INSTITUCION = '99999999-9999-4999-8999-999999999999';
+  const reservar = () => request(app).post('/api/turnos/espontaneos').set('Authorization', `Bearer ${TOKEN_DONANTE}`)
+    .send({ idFranjaHoraria: ID_FRANJA });
+  const franjaEn = (dias, estado = 'aprobada') => ({ ...FRANJA, fecha: enDias(dias), institucion: { estado, nombre: 'Hospital Central', direccion: 'Av. 1', latitud: '-34.6', longitud: '-58.4' } });
+
+  beforeEach(() => {
+    prisma.franjaHoraria.findUnique.mockResolvedValue(franjaEn(2));
+    prisma.turno.findFirst.mockResolvedValue(null); // no tiene otro turno reservado
+    obtenerHabilitacion.mockResolvedValue({ habilitado: true, cuestionarioCompleto: true, aptoDesde: null });
+    prisma.turno.create.mockImplementation(async ({ data }) => ({ idTurno: ID_TURNO, ...data, franjaHoraria: franjaEn(2) }));
+  });
+
+  test('habilitado: reserva sin alerta, ocupa un lugar y devuelve el hospital', async () => {
+    const res = await reservar();
+    expect(res.status).toBe(201);
+    expect(prisma.turno.create.mock.calls[0][0].data).toMatchObject({ idAlerta: null, estado: 'reservado', idDonante: ID_DONANTE });
+    expect(prisma.franjaHoraria.updateMany.mock.calls[0][0].data).toEqual({ cupoOcupado: { increment: 1 } });
+    expect(res.body).toMatchObject({ espontaneo: true, idAlerta: null, institucion: { nombre: 'Hospital Central', latitud: -34.6 } });
+  });
+
+  test('si ya tiene un turno reservado, primero lo cambia o lo cancela', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno());
+    const res = await reservar();
+    expect(res.status).toBe(409);
+    expect(res.body.error.mensaje).toMatch(/^Ya tenés un turno el /);
+    expect(prisma.turno.create).not.toHaveBeenCalled();
+  });
+
+  test('si está esperando (por ejemplo, los 2 meses), puede reservar para desde el día que vuelve a poder donar', async () => {
+    obtenerHabilitacion.mockResolvedValue({ habilitado: false, cuestionarioCompleto: true, aptoDesde: formatearFecha(enDias(5)), motivo: 'Donó sangre' });
+    let res = await reservar(); // la franja es en 2 días: todavía no puede
+    expect(res.status).toBe(409);
+    expect(res.body.error.mensaje).toMatch(/^Podés volver a donar desde el .*elegí un horario desde ese día$/);
+
+    prisma.franjaHoraria.findUnique.mockResolvedValue(franjaEn(7));
+    res = await reservar();
+    expect(res.status).toBe(201);
+  });
+
+  test('sin el cuestionario, o con un impedimento sin fecha de fin, no puede reservar', async () => {
+    obtenerHabilitacion.mockResolvedValue({ habilitado: false, cuestionarioCompleto: false, aptoDesde: null, motivo: 'Todavía no respondiste el cuestionario de aptitud' });
+    const res = await reservar();
+    expect(res.status).toBe(409);
+    expect(res.body.error.mensaje).toBe('Hoy no estás habilitado para donar: Todavía no respondiste el cuestionario de aptitud');
+  });
+
+  test('una franja de una institución que no está aprobada no existe para el donante', async () => {
+    prisma.franjaHoraria.findUnique.mockResolvedValue(franjaEn(2, 'pendiente'));
+    expect((await reservar()).status).toBe(404);
+  });
+
+  test('si la franja se llenó justo, no reserva', async () => {
+    prisma.franjaHoraria.updateMany.mockResolvedValue({ count: 0 });
+    expect((await reservar()).status).toBe(409);
+    expect(prisma.turno.create).not.toHaveBeenCalled();
+  });
+
+  test('cancelarlo libera el lugar y no toca ninguna alerta (no vino por una convocatoria)', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno({ idAlerta: null, alerta: null }));
+    const res = await request(app).post(`/api/turnos/${ID_TURNO}/cancelar`).set('Authorization', `Bearer ${TOKEN_DONANTE}`);
+    expect(res.status).toBe(200);
+    expect(prisma.franjaHoraria.update).toHaveBeenCalledWith({ where: { idFranjaHoraria: ID_FRANJA }, data: { cupoOcupado: { decrement: 1 } } });
+    expect(prisma.alerta.update).not.toHaveBeenCalled();
+  });
+
+  test('reprogramarlo no tiene fecha límite de necesidad, pero sí la de su habilitación', async () => {
+    prisma.turno.findFirst.mockResolvedValue(turno({ idAlerta: null, alerta: null }));
+    prisma.franjaHoraria.findUnique.mockResolvedValue({ ...FRANJA, idFranjaHoraria: ID_OTRA_FRANJA, fecha: enDias(30) });
+    const patch = () => request(app).patch(`/api/turnos/${ID_TURNO}`).set('Authorization', `Bearer ${TOKEN_DONANTE}`).send({ idFranjaHoraria: ID_OTRA_FRANJA });
+    expect((await patch()).status).toBe(200);
+
+    obtenerHabilitacion.mockResolvedValue({ habilitado: false, cuestionarioCompleto: true, aptoDesde: formatearFecha(enDias(40)), motivo: 'Donó sangre' });
+    expect((await patch()).status).toBe(409);
+  });
+
+  test('en la agenda del hospital se ve que fue espontáneo y si el grupo está verificado', async () => {
+    prisma.turno.findMany.mockResolvedValue([turno({ idAlerta: null, alerta: null, donacion: null })]);
+    const res = await request(app).get('/api/turnos?fecha=2099-01-10').set('Authorization', `Bearer ${TOKEN_INSTITUCION}`);
+    expect(res.body[0]).toMatchObject({ espontaneo: true, donante: { grupoVerificado: true } });
+  });
+
+  describe('GET /api/franjas/cercanas: dónde puede ir a donar', () => {
+    const cercanas = () => request(app).get('/api/franjas/cercanas').set('Authorization', `Bearer ${TOKEN_DONANTE}`);
+    const institucion = (idInstitucion, nombre, latitud, longitud) => ({ idInstitucion, nombre, direccion: 'Calle 1', latitud, longitud });
+    // El donante vive en Plaza de Mayo; el Central está a ~1 km y el Regional, en La Plata (~50 km)
+    const CENTRAL = institucion(ID_INSTITUCION, 'Hospital Central', '-34.603722', '-58.381592');
+    const REGIONAL = institucion(ID_OTRA_INSTITUCION, 'Hospital Regional', '-34.921450', '-57.954530');
+
+    beforeEach(() => {
+      prisma.donante.findUnique.mockResolvedValue({ idDonante: ID_DONANTE, latitud: '-34.608147', longitud: '-58.370226' });
+      prisma.franjaHoraria.findMany.mockResolvedValue([
+        { ...FRANJA, idFranjaHoraria: 'f-regional', institucion: REGIONAL },
+        { ...FRANJA, institucion: CENTRAL },
+        { ...FRANJA, idFranjaHoraria: 'f-central-2', fecha: enDias(3), institucion: CENTRAL },
+      ]);
+    });
+
+    test('los centros con horarios libres, del más cercano al más lejano', async () => {
+      const res = await cercanas();
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({ puedeReservar: true, desde: obtenerFechaHoy(), motivo: null });
+      expect(res.body.instituciones.map((i) => i.nombre)).toEqual(['Hospital Central', 'Hospital Regional']);
+      expect(res.body.instituciones[0].franjas).toHaveLength(2);
+      expect(res.body.instituciones[0].distanciaKm).toBeLessThan(2);
+      // Solo franjas abiertas, con lugar, de instituciones aprobadas
+      const { where } = prisma.franjaHoraria.findMany.mock.calls[0][0];
+      expect(where).toMatchObject({ cerrada: false, cupoOcupado: { lt: 'cupoTotal' }, institucion: { estado: 'aprobada' } });
+    });
+
+    test('si está esperando, busca horarios desde el día que vuelve a poder donar', async () => {
+      const vuelve = formatearFecha(enDias(20));
+      obtenerHabilitacion.mockResolvedValue({ habilitado: false, cuestionarioCompleto: true, aptoDesde: vuelve, motivo: 'Donó sangre el 01/12/2026' });
+      const res = await cercanas();
+      expect(res.body).toMatchObject({ puedeReservar: true, desde: vuelve, motivo: 'Donó sangre el 01/12/2026' });
+      expect(prisma.franjaHoraria.findMany.mock.calls[0][0].where.fecha.gte).toEqual(parsearFecha(vuelve));
+    });
+
+    test('sin el cuestionario no puede reservar: dice por qué y no busca horarios', async () => {
+      obtenerHabilitacion.mockResolvedValue({ habilitado: false, cuestionarioCompleto: false, aptoDesde: null, motivo: 'Todavía no respondiste el cuestionario de aptitud' });
+      const res = await cercanas();
+      expect(res.body).toEqual({ puedeReservar: false, desde: null, motivo: 'Todavía no respondiste el cuestionario de aptitud', instituciones: [] });
+      expect(prisma.franjaHoraria.findMany).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe('DV-11: historial del donante', () => {
   test('muestra dónde donó, cuándo y desde qué fecha puede volver', async () => {
     prisma.donacion.findMany.mockResolvedValue([
-      { idDonacion: 'd1', fecha: new Date('2026-09-01'), resultado: 'realizada', institucion: { nombre: 'Hospital Central', direccion: 'Av. 1' } },
+      { idDonacion: 'd1', fecha: new Date('2026-09-01'), resultado: 'realizada', grupoConfirmado: 'A', factorRhConfirmado: 'positivo', institucion: { nombre: 'Hospital Central', direccion: 'Av. 1' } },
       { idDonacion: 'd2', fecha: new Date('2026-05-01'), resultado: 'rechazada', institucion: { nombre: 'Hospital Central', direccion: 'Av. 1' } },
     ]);
     obtenerHabilitacion.mockResolvedValue({ habilitado: false, aptoDesde: '2026-10-27', motivo: 'Donó sangre' });
@@ -322,7 +476,8 @@ describe('DV-11: historial del donante', () => {
     const res = await request(app).get('/api/donaciones/mias').set('Authorization', `Bearer ${TOKEN_DONANTE}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ habilitado: false, aptoDesde: '2026-10-27', totalDonaciones: 1 });
-    expect(res.body.donaciones[0]).toMatchObject({ fecha: '2026-09-01', institucion: { nombre: 'Hospital Central' } });
+    // Con el grupo que determinó el laboratorio en esa donación
+    expect(res.body.donaciones[0]).toMatchObject({ fecha: '2026-09-01', institucion: { nombre: 'Hospital Central' }, grupoSanguineo: 'A', factorRh: 'positivo' });
   });
 });
 

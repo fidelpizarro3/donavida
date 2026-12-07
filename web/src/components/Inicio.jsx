@@ -54,7 +54,7 @@ export function Inicio({ onRegistrarse, onIngresar, apiUrl }) {
       <section className="seccion">
         <h2 className="seccion-titulo">¿A quién le podés donar?</h2>
         <p className="seccion-bajada">
-          Una sola donación puede ayudar hasta a 3 personas, y después de donar se descansan 56 días.
+          Una sola donación puede ayudar hasta a 3 personas, y entre una y otra pasan al menos 2 meses (hasta 4 por año los hombres y 3 las mujeres).
           Elegí tu grupo y mirá a quiénes les servís.
         </p>
         <Compatibilidad />

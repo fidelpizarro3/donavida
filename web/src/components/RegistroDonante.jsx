@@ -203,7 +203,7 @@ export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
             </label>
             {!formData.sabeGrupo && (
               <small style={{ color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                <Info size={14} className="ico" aria-hidden="true" /> Si no conocés tu grupo, podés registrarte igual: se completará automáticamente en tu 1ra donación.
+                <Info size={14} className="ico" aria-hidden="true" /> Si no conocés tu grupo, podés registrarte igual: el laboratorio lo determina en tu primera donación.
               </small>
             )}
           </div>

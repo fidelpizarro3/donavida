@@ -6,6 +6,8 @@ const prisma = require('../lib/prisma');
 const { autenticar, autorizar } = require('../middlewares/auth');
 const { datosInvalidos, esFechaValida, esHoraValida, obtenerFechaHoy } = require('../utils/validaciones');
 const { formatearFecha, parsearFecha, formatearHora, parsearHora } = require('../utils/formateadores');
+const { obtenerHabilitacion, sumarDias } = require('../services/habilitacion');
+const { distanciaKm } = require('../services/distancia');
 
 const router = Router();
 
@@ -121,6 +123,69 @@ router.get('/disponibles', autenticar, autorizar('donante'), async (req, res) =>
   });
 
   res.json(franjas.map(mapearFranja));
+});
+
+// Para donar sin convocatoria: cuántos días hacia adelante se buscan horarios, y cuántos centros y horarios se muestran
+const DIAS_HACIA_ADELANTE = 30;
+const MAXIMO_CENTROS = 6;
+const MAXIMO_FRANJAS_POR_CENTRO = 6;
+
+// GET /api/franjas/cercanas: los centros donde el donante puede reservar sin que lo convoquen (turno espontáneo).
+// Las franjas libres de las instituciones aprobadas en los próximos 30 días desde que puede donar (hoy, o cuando
+// termina su espera), agrupadas por centro y del más cercano al más lejano (si cargó su ubicación).
+//   { puedeReservar, desde, motivo, instituciones: [{ idInstitucion, nombre, direccion, latitud, longitud, distanciaKm, franjas }] }
+// puedeReservar es false si no respondió el cuestionario o tiene un impedimento sin fecha de fin (motivo dice cuál)
+router.get('/cercanas', autenticar, autorizar('donante'), async (req, res) => {
+  const donante = await prisma.donante.findUnique({ where: { idUsuario: req.usuario.id } });
+  if (!donante) {
+    return res.status(404).json({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Perfil de donante no encontrado' } });
+  }
+
+  const hoy = obtenerFechaHoy();
+  const habilitacion = await obtenerHabilitacion(donante.idDonante);
+  const esperaConFecha = habilitacion.cuestionarioCompleto && habilitacion.aptoDesde;
+  if (!habilitacion.habilitado && !esperaConFecha) {
+    return res.json({ puedeReservar: false, desde: null, motivo: habilitacion.motivo, instituciones: [] });
+  }
+  const desde = habilitacion.habilitado || habilitacion.aptoDesde < hoy ? hoy : habilitacion.aptoDesde;
+
+  const franjas = await prisma.franjaHoraria.findMany({
+    where: {
+      cerrada: false,
+      fecha: { gte: parsearFecha(desde), lte: parsearFecha(sumarDias(desde, DIAS_HACIA_ADELANTE)) },
+      cupoOcupado: { lt: prisma.franjaHoraria.fields.cupoTotal },
+      institucion: { estado: 'aprobada' },
+    },
+    include: { institucion: { select: { idInstitucion: true, nombre: true, direccion: true, latitud: true, longitud: true } } },
+    orderBy: [{ fecha: 'asc' }, { horaInicio: 'asc' }],
+  });
+
+  const conUbicacion = donante.latitud != null && donante.longitud != null;
+  const centros = new Map();
+  for (const franja of franjas) {
+    const { institucion } = franja;
+    if (!centros.has(institucion.idInstitucion)) {
+      const latitud = Number(institucion.latitud);
+      const longitud = Number(institucion.longitud);
+      centros.set(institucion.idInstitucion, {
+        idInstitucion: institucion.idInstitucion,
+        nombre: institucion.nombre,
+        direccion: institucion.direccion,
+        latitud,
+        longitud,
+        distanciaKm: conUbicacion ? distanciaKm(Number(donante.latitud), Number(donante.longitud), latitud, longitud) : null,
+        franjas: [],
+      });
+    }
+    const centro = centros.get(institucion.idInstitucion);
+    if (centro.franjas.length < MAXIMO_FRANJAS_POR_CENTRO) centro.franjas.push(mapearFranja(franja));
+  }
+
+  // Sin ubicación, por nombre (Infinity − Infinity da NaN, que cuenta como empate)
+  const instituciones = [...centros.values()]
+    .sort((a, b) => ((a.distanciaKm ?? Infinity) - (b.distanciaKm ?? Infinity)) || a.nombre.localeCompare(b.nombre))
+    .slice(0, MAXIMO_CENTROS);
+  res.json({ puedeReservar: true, desde, motivo: habilitacion.habilitado ? null : habilitacion.motivo, instituciones });
 });
 
 // PATCH /api/franjas/:idFranjaHoraria/cerrar: deja de ofrecer la franja.

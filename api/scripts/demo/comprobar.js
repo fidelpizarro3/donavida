@@ -22,8 +22,8 @@ async function comprobar({ hoy, ahora, regional, donantes, urgencia }) {
   const lucia = guion('lucia');
   const carne = await armarCarne(lucia.idUsuario);
   revisar(
-    carne?.proximoTurno?.fecha === hoy && carne.totalDonaciones === 3,
-    'Lucía: carné con 3 donaciones y el QR de su turno de hoy',
+    carne?.proximoTurno?.fecha === hoy && carne.totalDonaciones === 2,
+    'Lucía: carné con 2 donaciones y el QR de su turno de hoy',
     carne ? `${carne.totalDonaciones} donaciones; turno ${carne.proximoTurno?.fecha ?? 'ninguno'} ${carne.proximoTurno?.horaInicio ?? ''}` : 'sin carné'
   );
 

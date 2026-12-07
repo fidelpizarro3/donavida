@@ -130,7 +130,7 @@ router.post('/:idDonante/diferimientos', autenticar, autorizar('institucion'), e
   res.status(201).json({ idDiferimiento, habilitado, aptoDesde });
 });
 
-// POST /api/donantes/:idDonante/donacion-registrada: empieza la espera de 56 días.
+// POST /api/donantes/:idDonante/donacion-registrada: empieza la espera de 2 meses (y la del tope del año, si llegó).
 // La llama quien registra la donación (DV-11); también completa el grupo si el donante no lo sabía.
 router.post('/:idDonante/donacion-registrada', autenticar, autorizar('institucion'), exigirInstitucionAprobada, cargarDonanteDeLaUrl, async (req, res) => {
   const { fecha, grupoSanguineo, factorRh } = req.body ?? {};

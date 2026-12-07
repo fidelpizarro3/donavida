@@ -47,6 +47,9 @@ model Donante {
   sexo                 Sexo
   grupoSanguineo       GrupoSanguineo? @map("grupo_sanguineo") // null si no lo conoce (func. 2)
   factorRh             FactorRh?       @map("factor_rh")
+  // CORRECCIÓN 6: true cuando el grupo lo determinó un laboratorio en una donación; false si lo declaró el donante.
+  // El del laboratorio siempre reemplaza al declarado, y es el único que sirve para rotular una unidad.
+  grupoVerificado      Boolean         @default(false) @map("grupo_verificado")
   latitud              Decimal?        @db.Decimal(9, 6)
   longitud             Decimal?        @db.Decimal(9, 6)
   contactoHoraDesde    DateTime?       @map("contacto_hora_desde") @db.Time(0)
@@ -195,6 +198,10 @@ model ReglaElegibilidad {
   pesoMin             Decimal?   @map("peso_min") @db.Decimal(5, 2)
   sexoAplica          SexoAplica @default(todos) @map("sexo_aplica")
   diasDiferimiento    Int?       @map("dias_diferimiento") // null = diferimiento sin fecha de fin
+  // CORRECCIÓN 8: plazos en meses (el intervalo entre donaciones es de 2 meses, no de un número fijo de días) y
+  // tope de donaciones en 12 meses (4 los hombres y 3 las mujeres, según sexo_aplica)
+  mesesDiferimiento   Int?       @map("meses_diferimiento")
+  maximoPorAnio       Int?       @map("maximo_por_anio")
   vigenteDesde        DateTime   @map("vigente_desde") @db.Date
   vigenteHasta        DateTime?  @map("vigente_hasta") @db.Date
   fuenteNormativa     String     @map("fuente_normativa") @db.VarChar(255)
@@ -339,18 +346,20 @@ model FranjaHoraria {
 // CORRECCIÓN 4: la UK (id_franja_horaria, id_donante) es parcial: ignora los turnos cancelados,
 // así un donante puede volver a reservar una franja que había cancelado. Está en la migración.
 // Reprogramar o cancelar modifica este mismo turno (no se crea otro), así se respeta el 1:1 con alerta.
+// CORRECCIÓN 7: id_alerta es null en un turno espontáneo: el donante reservó sin que lo convocaran (así se dona en
+// Argentina, y es como conoce su grupo quien no lo sabe). La UK sigue: una alerta, como mucho un turno.
 model Turno {
   idTurno               String      @id @default(uuid()) @map("id_turno") @db.Uuid
   idFranjaHoraria       String      @map("id_franja_horaria") @db.Uuid
   idDonante             String      @map("id_donante") @db.Uuid
-  idAlerta              String      @unique @map("id_alerta") @db.Uuid
+  idAlerta              String?     @unique @map("id_alerta") @db.Uuid
   estado                EstadoTurno @default(reservado)
   codigoQr              String      @unique @map("codigo_qr") @db.VarChar(100)
   recordatorioEnviadoEn DateTime?   @map("recordatorio_enviado_en")
 
   franjaHoraria FranjaHoraria @relation(fields: [idFranjaHoraria], references: [idFranjaHoraria])
   donante       Donante       @relation(fields: [idDonante], references: [idDonante])
-  alerta        Alerta        @relation(fields: [idAlerta], references: [idAlerta])
+  alerta        Alerta?       @relation(fields: [idAlerta], references: [idAlerta], onDelete: Restrict)
   donacion      Donacion?
 
   @@map("turno")

@@ -138,7 +138,8 @@ describe('Mi carné (GET /api/donantes/carne)', () => {
     // Solo turnos reservados, de hoy en adelante, del propio donante
     const { where, include } = prisma.turno.findFirst.mock.calls[0][0];
     expect(where).toMatchObject({ idDonante: ID_DONANTE, estado: 'reservado', franjaHoraria: { fecha: { gte: HOY } } });
-    expect(include.franjaHoraria.include.institucion.select).toEqual({ nombre: true, direccion: true });
+    // También la ubicación: la usa el turno del donante (el mapa y cómo llegar)
+    expect(include.franjaHoraria.include.institucion.select).toEqual({ nombre: true, direccion: true, latitud: true, longitud: true });
   });
 
   test('sin turno reservado no hay QR, y si todavía no sabe su grupo va en null', async () => {
@@ -146,6 +147,13 @@ describe('Mi carné (GET /api/donantes/carne)', () => {
     const res = await pedirCarne();
     expect(res.body.proximoTurno).toBeNull();
     expect(res.body.grupoSanguineo).toBeNull();
+  });
+
+  test('dice si el grupo lo verificó un laboratorio o lo declaró el donante (se confirma al donar)', async () => {
+    prisma.donante.findUnique.mockResolvedValue({ ...DONANTE, grupoVerificado: false });
+    expect((await pedirCarne()).body.grupoVerificado).toBe(false);
+    prisma.donante.findUnique.mockResolvedValue({ ...DONANTE, grupoVerificado: true });
+    expect((await pedirCarne()).body.grupoVerificado).toBe(true);
   });
 });
 

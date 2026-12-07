@@ -199,11 +199,15 @@ Son los definidos en `schema.prisma`; cambiarlos requiere una migración.
     "sexo": "femenino",
     "grupoSanguineo": "O",
     "factorRh": "positivo",
+    "grupoVerificado": false,
     "contactoHoraDesde": "09:00",
     "contactoHoraHasta": "18:00",
     "alertasPausadasHasta": null
   }
   ```
+  - `grupoVerificado`: `true` si el grupo lo determinó un laboratorio en una donación; `false` si lo declaró el donante
+    (o no lo sabe: `grupoSanguineo` en `null`). En cada donación el laboratorio determina el grupo, y ese reemplaza al
+    declarado.
 - **Errores:** 401 `NO_AUTENTICADO`, 403 `SIN_PERMISO`, 404 `NO_ENCONTRADO`.
 
 #### `PATCH /api/donantes/perfil` ✅ implementado
@@ -219,6 +223,8 @@ Son los definidos en `schema.prisma`; cambiarlos requiere una migración.
   ```
   - `contactoHoraDesde` y `contactoHoraHasta`: formato `"HH:MM"`. Si se envían, deben indicarse ambos con `desde < hasta`, o ambos en `null` para desconfigurar.
   - `alertasPausadasHasta`: fecha `"YYYY-MM-DD"` presente o futura para pausar alertas, o `null` para reanudarlas de inmediato.
+  - `grupoSanguineo` y `factorRh` (juntos): declara el grupo, o corrige el declarado, mientras ningún laboratorio lo
+    haya verificado. Si ya está verificado: 409 `CONFLICTO`.
 - **200:** el perfil actualizado con la misma estructura que en `GET /api/donantes/perfil`.
 - **Errores:** 400 `DATOS_INVALIDOS`, 401 `NO_AUTENTICADO`, 403 `SIN_PERMISO`, 404 `NO_ENCONTRADO`.
 
@@ -238,7 +244,7 @@ Los datos de "Mi carné" (carné digital del donante).
     "totalDonaciones": 2,
     "habilitado": false,
     "aptoDesde": "2027-01-19",
-    "motivo": "Donó sangre el 24/11/2026. Deben pasar 56 días entre donaciones de sangre entera.",
+    "motivo": "Donó sangre el 24/11/2026. Entre una donación y otra tienen que pasar al menos 2 meses.",
     "proximoTurno": {
       "idTurno": "<uuid>",
       "codigoQr": "9f86d081884c7d659a2feaa0c55ad015",
@@ -313,18 +319,19 @@ Los datos de "Mi carné" (carné digital del donante).
 
 ¿Puede donar hoy? Un donante está habilitado si respondió el cuestionario y no tiene ningún diferimiento vigente.
 Todo lo que impide donar es un `diferimiento`, con `origen` = `cuestionario` (una respuesta), `donacion` (la espera
-de 56 días) o `institucion` (el hospital lo marcó no apto).
+de 2 meses, o la del tope del año) o `institucion` (el hospital lo marcó no apto). La edad máxima (65 años) no se
+guarda: se calcula con la fecha de nacimiento y aparece con `origen` = `requisito`, sin fecha de fin.
 
 - **Rol:** el propio `donante`, o `institucion` (de una institución aprobada).
 - **200 para el donante:**
   ```json
   {
     "habilitado": false,
-    "aptoDesde": "2026-11-20",
-    "motivo": "Donó sangre el 25/09/2026. Deben pasar 56 días entre donaciones de sangre entera.",
+    "aptoDesde": "2026-11-25",
+    "motivo": "Donó sangre el 25/09/2026. Entre una donación y otra tienen que pasar al menos 2 meses.",
     "cuestionarioCompleto": true,
     "diferimientos": [
-      { "idDiferimiento": "<uuid>", "origen": "donacion", "motivo": "Donó sangre el 25/09/2026. ...", "desde": "2026-09-25", "hasta": "2026-11-20" }
+      { "idDiferimiento": "<uuid>", "origen": "donacion", "motivo": "Donó sangre el 25/09/2026. ...", "desde": "2026-09-25", "hasta": "2026-11-25" }
     ]
   }
   ```
@@ -342,10 +349,12 @@ Exportadas por `api/src/services/habilitacion.js` para la selección de donantes
 
 - `await estaHabilitado(idDonante)` → `true` o `false` (un donante que no existe da `false`).
 - `await obtenerHabilitacion(idDonante)` → el mismo objeto que ve el donante en el endpoint, o `null` si no existe.
-- `filtroDonantesHabilitados()` → un filtro de Prisma para traer muchos donantes habilitados en una sola consulta:
+- `filtroDonantesHabilitados({ reglaEdad })` → un filtro de Prisma para traer muchos donantes habilitados en una sola
+  consulta. Con `reglaEdad` (de `await cargarReglaEdad()`) deja afuera también a los que pasaron la edad máxima:
   ```js
-  const { filtroDonantesHabilitados } = require('../services/habilitacion');
-  const candidatos = await prisma.donante.findMany({ where: { ...filtroDonantesHabilitados(), grupoSanguineo: 'O' } });
+  const { filtroDonantesHabilitados, cargarReglaEdad } = require('../services/habilitacion');
+  const reglaEdad = await cargarReglaEdad();
+  const candidatos = await prisma.donante.findMany({ where: { ...filtroDonantesHabilitados({ reglaEdad }), grupoSanguineo: 'O' } });
   ```
 - `donante.apto_desde` guarda la fecha de reingreso como resumen, pero la fuente de verdad son los diferimientos
   (queda en `null` cuando no hay fecha de fin): para saber si alguien puede donar hay que usar estas funciones.
@@ -409,11 +418,16 @@ La llama quien registra la donación (func. 11). También se puede llamar direct
 - **Rol:** `institucion` (de una institución aprobada).
 - **Body:** `{ "fecha": "2026-09-25", "grupoSanguineo": "O", "factorRh": "negativo" }`
   - `fecha` es obligatoria y no puede ser futura.
-  - `grupoSanguineo` y `factorRh` son los confirmados en la donación: se envían juntos o se omiten. A solo los
-    guarda si el donante no los tenía (func. 2 y 11).
-- **Qué hace A:** crea el `diferimiento` con origen `donacion` desde `fecha` hasta `fecha` + los días de la regla
-  `INTERVALO_SANGRE_ENTERA` de `regla_elegibilidad` (56), y actualiza `aptoDesde`. El plazo sale de esa regla, no de
-  `institucion.intervalo_donacion_dias`. Avisar dos veces la misma fecha no duplica el diferimiento.
+  - `grupoSanguineo` y `factorRh` son los que determinó el laboratorio en la donación: se envían juntos o se omiten.
+    Reemplazan al grupo del donante (lo hubiera declarado o no) y lo dejan verificado (func. 2 y 11).
+- **Qué hace A** (reglas del Ministerio de Salud, en `regla_elegibilidad`; no salen de `institucion.intervalo_donacion_dias`):
+  - crea el `diferimiento` con origen `donacion` desde `fecha` hasta `fecha` + **2 meses** (regla
+    `INTERVALO_SANGRE_ENTERA`, columna `meses_diferimiento`);
+  - si con esta llegó al **tope del año** (`maximo_por_anio`: 4 los hombres, 3 las mujeres; con sexo `x`, 3), otro
+    diferimiento hasta que la donación más vieja de los últimos 12 meses cumpla un año;
+  - actualiza `aptoDesde`. Avisar dos veces la misma fecha no duplica los diferimientos.
+- **Requisitos generales** (también en `regla_elegibilidad`): edad de 16 a 65 años (`EDAD_PARA_DONAR`: desde los 66 no
+  está habilitado; se calcula con la fecha de nacimiento) y más de 50 kg (pregunta `PESO_MINIMO` del cuestionario).
 - **200:** `{ "habilitado": false, "aptoDesde": "2026-11-20" }`
 - **Errores:** 400 `DATOS_INVALIDOS`, 403 `SIN_PERMISO`, 404 `NO_ENCONTRADO`.
 
@@ -698,6 +712,18 @@ corresponde, la alerta queda `cancelada`. La respuesta de la convocatoria trae e
 (de hoy en adelante), `PATCH /api/franjas/:id/cerrar`. **Donante:** `GET /api/franjas/disponibles?idInstitucion=`
 (abiertas, con lugar y de hoy en adelante). La convocatoria (TAREA-8) toma el cupo libre de estas franjas.
 
+**Donar sin convocatoria (turno espontáneo):** así se dona en Argentina, y es como conoce su grupo quien no lo sabe (a
+los que no saben su grupo no se los convoca: el laboratorio lo determina en su primera donación).
+- `GET /api/franjas/cercanas` (donante): `{ puedeReservar, desde, motivo, instituciones: [{ idInstitucion, nombre,
+  direccion, latitud, longitud, distanciaKm, franjas }] }`. Las franjas libres de las instituciones aprobadas en los
+  próximos 30 días **desde que puede donar** (hoy, o cuando termina su espera), del centro más cercano al más lejano.
+  `puedeReservar` es `false` sin el cuestionario o con un impedimento sin fecha de fin (`motivo` dice cuál).
+- `POST /api/turnos/espontaneos` (donante): `{ idFranjaHoraria }`. Crea un turno sin alerta (`idAlerta: null`). Pide que
+  la institución esté aprobada, que no tenga otro turno reservado y que esté habilitado, o que lo vaya a estar ese día.
+- El turno espontáneo se reprograma sin fecha límite (pero no antes de que pueda donar) y se cancela sin tocar alertas.
+  Al registrar su donación, la unidad va al stock pero no suma a ninguna necesidad, y no cuenta para la tasa de
+  presentación (`donaciones / alertas`).
+
 **Turnos:**
 - `POST /api/turnos` (donante): `{ idAlerta, idFranjaHoraria }`. La alerta tiene que estar `aceptada`; ocupa un
   lugar en una transacción (una franja llena no se puede reservar).
@@ -705,9 +731,10 @@ corresponde, la alerta queda `cancelada`. La respuesta de la convocatoria trae e
   mismo hospital, antes de la fecha límite de la necesidad: ocupa la nueva, libera la vieja y reinicia el recordatorio.
   Si el hospital pidió reprogramar al cubrirse la necesidad (TAREA-13), puede ser cualquier fecha.
 - `POST /api/turnos/:idTurno/cancelar` (donante): libera el lugar y la alerta pasa a `rechazada` (sin penalización).
-- `GET /api/turnos/proximo` (donante, o institución con `?idDonante=`): trae también `idAlerta`.
-- `GET /api/turnos?fecha=YYYY-MM-DD` (institución, por defecto hoy): los turnos del día con el `donante`
-  (`nombre`, `apellido`, `documento`, `grupoSanguineo`, `factorRh`) y `resultadoDonacion`.
+- `GET /api/turnos/proximo` (donante, o institución con `?idDonante=`): trae también `idAlerta` y `espontaneo`; al
+  donante, además, `institucion: { idInstitucion, nombre, direccion, latitud, longitud }`.
+- `GET /api/turnos?fecha=YYYY-MM-DD` (institución, por defecto hoy): los turnos del día con `espontaneo`, el `donante`
+  (`nombre`, `apellido`, `documento`, `grupoSanguineo`, `factorRh`, `grupoVerificado`) y `resultadoDonacion`.
 - **Recordatorio:** `api/src/services/recordatorios.js` corre al arrancar y cada hora; manda correo (y push si lo
   tiene activado) a los turnos de **mañana** con la dirección y un link de Google Maps. Usa `turno.recordatorioEnviadoEn`
   para no repetirlo.
@@ -718,12 +745,16 @@ corresponde, la alerta queda `cancelada`. La respuesta de la convocatoria trae e
   - `ausente`: turno `ausente`, sin donación ni penalización.
   - `rechazada` (control médico): se guarda la donación y el turno queda `asistio`; no genera unidad.
   - `realizada`: crea la donación, la unidad con `registrarIngresoUnidad()` (DV-5), suma 1 a `unidadesCubiertas` de la
-    necesidad con `sumarCobertura()` (la cierra como `cubierta` si se completa y se agradece, TAREA-13) y arranca la
-    espera con `registrarDonacion()` (DV-3), que
-    también completa el grupo si el donante no lo tenía (en ese caso `grupoSanguineo` y `factorRh` son obligatorios).
-  - **201:** `{ idTurno, estadoTurno, donacion, unidad: { codigo, componente, fechaVencimiento }, aptoDesde }`.
+    necesidad con `sumarCobertura()` (la cierra como `cubierta` si se completa y se agradece, TAREA-13; un turno
+    espontáneo no suma a ninguna) y arranca la espera con `registrarDonacion()` (DV-3).
+  - El grupo con el que se rotula la unidad es el **del laboratorio**: `grupoSanguineo` y `factorRh` son obligatorios
+    salvo que el donante ya lo tenga verificado de otra donación. Un grupo declarado no alcanza.
+  - **201:** `{ idTurno, estadoTurno, donacion, unidad: { codigo, componente, fechaVencimiento }, aptoDesde, grupo }`.
+    `grupo: { grupoSanguineo, factorRh, corregido, anterior }`: `corregido` es `true` si el donante había declarado
+    otro (`anterior`).
 - `GET /api/donaciones/mias` (donante): `{ habilitado, aptoDesde, motivo, totalDonaciones, donaciones: [{ fecha,
-  resultado, institucion: { nombre, direccion } }] }`.
+  resultado, institucion: { nombre, direccion }, grupoSanguineo, factorRh }] }` (el grupo que determinó el laboratorio
+  en esa donación).
 - **Sin conexión:** el front guarda el próximo turno y el historial en el navegador, y el service worker guarda la app.
 
 #### `GET /api/turnos/qr/:codigo` ✅ implementado (TAREA-18)

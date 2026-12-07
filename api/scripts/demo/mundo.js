@@ -59,6 +59,8 @@ function crearAzar(semilla = SEMILLA) {
 const pad = (n) => String(n).padStart(2, '0');
 const aFecha = (texto) => new Date(`${texto}T00:00:00.000Z`); // para las columnas @db.Date
 const sumarDias = (texto, dias) => new Date(aFecha(texto).getTime() + dias * DIA_MS).toISOString().slice(0, 10);
+// Meses de calendario, como la regla de la base (src/services/habilitacion.js): 31/12 + 2 meses = 28/2
+const { sumarMeses } = require('../../src/services/habilitacion');
 const diasEntre = (desde, hasta) => Math.round((aFecha(hasta) - aFecha(desde)) / DIA_MS);
 const momento = (texto, hora, minutos = 0) => new Date(`${texto}T${pad(hora)}:${pad(minutos)}:00-03:00`);
 const sumarMinutos = (fechaHora, minutos) => new Date(fechaHora.getTime() + Math.round(minutos * 60000));
@@ -223,7 +225,8 @@ const DONANTES_GUION = {
   lucia: {
     email: 'lucia', nombre: 'Lucía', apellido: 'Fernández', sexo: 'femenino', grupoSanguineo: 'O', factorRh: 'positivo',
     nacimiento: '1994-03-14', latitud: -38.9475, longitud: -68.0705, registro: -400,
-    donaciones: [-183, -122, -62], // la última, hace más de 56 días: hoy está habilitada y tiene turno
+    // Dos en el año: hoy está habilitada y tiene turno. Con la de hoy llega a 3, el máximo del año para las mujeres
+    donaciones: [-183, -70], // la última, hace más de 2 meses antes de la convocatoria de hace 3 días
   },
   martin: {
     email: 'martin', nombre: 'Martín', apellido: 'Gómez', sexo: 'masculino', grupoSanguineo: 'O', factorRh: 'positivo',
@@ -260,6 +263,7 @@ module.exports = {
   pad,
   aFecha,
   sumarDias,
+  sumarMeses,
   diasEntre,
   momento,
   sumarMinutos,

@@ -39,11 +39,11 @@ Hay además unos 430 donantes más, con correos como `nombre.apellido23@demo.tes
 ## Qué muestra cada pantalla
 
 **Donantes**
-- **Lucía:** carné con 3 donaciones y el **QR del turno de hoy**, su historial con el comprobante en PDF de cada donación y la tarjeta para compartir.
+- **Lucía:** carné con 2 donaciones y el **QR del turno de hoy** (al registrar la de hoy llega a 3, el máximo del año para las mujeres), su historial con el comprobante en PDF de cada donación y la tarjeta para compartir.
 - **Martín:** la alerta de la cirugía programada del Regional. Puede aceptarla y reservar un turno para mañana: el carné pasa a mostrar el QR.
 - **Sofía:** el carné dice desde qué fecha puede volver a donar.
 - **Diego:** no habilitado, con el motivo (el tatuaje) y la fecha de reingreso.
-- **Tomás:** carné sin grupo ("se confirma en tu primera donación").
+- **Tomás:** no sabe su grupo, así que no lo convocan: en Inicio aparece **"Doná sin esperar una convocatoria"** con los centros cercanos y sus horarios. Cuando el hospital registra su donación, carga el grupo que dio el laboratorio y queda **verificado** en su perfil (antes de donar, el carné dice que se determina en su primera donación).
 
 **Hospital Regional del Valle** (`regional@demo.test`)
 - **Necesidades:**

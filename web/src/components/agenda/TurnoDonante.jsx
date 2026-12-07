@@ -4,17 +4,19 @@ import { partesDeFecha, fechaLarga, enlaceMapa, guardarSinConexion, leerSinConex
 import { AvisoFlotante } from '../comunes/AvisoFlotante'
 import { MapaPunto } from '../comunes/MapaPunto'
 import { MapPin, GlassWater, Utensils, IdCard } from 'lucide-react'
+import { DonacionEspontanea } from './DonacionEspontanea'
 
 const CLAVE_SIN_CONEXION = 'donavida_proximo_turno'
 
 // TAREA-10 en el front, lado del donante:
 //   - si tiene turno: se lo muestra (con cómo llegar), y puede cambiar el horario o cancelarlo
 //   - si aceptó una alerta y todavía no tiene turno: le ofrece los horarios libres de ese hospital
-//   - si no: no muestra nada
+//   - si no: le ofrece donar sin convocatoria, en los centros cercanos (DonacionEspontanea)
 // El turno se guarda en el navegador: si no hay conexión, se sigue viendo (criterio "sin conexión").
 // "actualizar" lo cambia el perfil cuando el donante responde una alerta, para volver a mirar.
 // "onCambio" avisa que reservó, cambió o canceló el turno (TAREA-18: el carné muestra el QR del turno nuevo).
-export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
+// "grupo" es el del perfil ({ grupoSanguineo, factorRh, verificado }): lo usa la donación sin convocatoria.
+export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio, grupo }) {
   const [estado, setEstado] = useState({ turno: null, alerta: null, franjas: [] })
   const [sinConexion, setSinConexion] = useState(null) // { guardadoEn } si se muestra la copia guardada
   const [cargando, setCargando] = useState(true)
@@ -42,16 +44,18 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
       const [turno, alertas] = await Promise.all([pedir('/api/turnos/proximo'), pedir('/api/alertas/mias')])
 
       if (turno) {
-        // El turno trae el id de su alerta: de ahí salen el hospital y la fecha límite de la necesidad
-        const alerta = alertas.find((a) => a.idAlerta === turno.idAlerta)
+        // Si vino por una convocatoria, de su alerta salen la fecha límite y lo que decidió el hospital.
+        // El hospital viene con el turno (el espontáneo no tiene alerta)
+        const alerta = turno.idAlerta ? alertas.find((a) => a.idAlerta === turno.idAlerta) : null
         const franjas = await pedir(`/api/franjas/disponibles?idInstitucion=${turno.idInstitucion}`)
-        // TAREA-13: si la necesidad se cubrió y el hospital le pidió reprogramar, puede elegir cualquier día
-        const sinLimite = alerta?.decisionTurnos === 'reprogramar'
+        // TAREA-13: si la necesidad se cubrió y el hospital le pidió reprogramar, puede elegir cualquier día.
+        // El espontáneo no tiene fecha límite
+        const sinLimite = !alerta || alerta.decisionTurnos === 'reprogramar'
         return {
-          turno: { ...turno, institucion: alerta?.institucion },
+          turno: { ...turno, institucion: turno.institucion ?? alerta?.institucion },
           alerta,
           // Para reprogramar: otros horarios del mismo hospital, antes de la fecha límite
-          franjas: sinLimite ? franjas : franjas.filter((f) => f.fecha <= (alerta?.necesidad.fechaLimite ?? f.fecha)),
+          franjas: sinLimite ? franjas : franjas.filter((f) => f.fecha <= alerta.necesidad.fechaLimite),
         }
       }
 
@@ -113,6 +117,13 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
       '¡Listo! Te esperamos. El día anterior te mandamos un recordatorio.'
     )
 
+  // Sin convocatoria: el donante elige el centro y el horario
+  const reservarEspontaneo = (idFranjaHoraria, centro) =>
+    ejecutar(
+      () => pedir('/api/turnos/espontaneos', { method: 'POST', body: JSON.stringify({ idFranjaHoraria }) }),
+      `¡Listo! Te esperamos en ${centro}. El día anterior te mandamos un recordatorio.`
+    )
+
   const reprogramar = (idFranjaHoraria) =>
     ejecutar(
       () => pedir(`/api/turnos/${estado.turno.idTurno}`, { method: 'PATCH', body: JSON.stringify({ idFranjaHoraria }) }),
@@ -128,7 +139,13 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
   const { turno, alerta, franjas } = estado
   if (cargando) return null
   if (!turno && !alerta) {
-    return <AvisoFlotante mensaje={mensaje} onCerrar={() => setMensaje(null)} />
+    return (
+      <>
+        <AvisoFlotante mensaje={mensaje} onCerrar={() => setMensaje(null)} />
+        {error && <div className="alert alert-danger">{error}</div>}
+        <DonacionEspontanea key={version} pedir={pedir} ocupado={ocupado} onReservar={reservarEspontaneo} grupo={grupo} />
+      </>
+    )
   }
 
   const otrasFranjas = turno ? franjas.filter((f) => !(f.fecha === turno.fecha && f.horaInicio === turno.horaInicio)) : []
@@ -168,6 +185,12 @@ export function TurnoDonante({ token, apiUrl, actualizar = 0, onCambio }) {
         return (
           <>
             <h3 className="card-title" style={{ marginTop: 0 }}>Tu próximo turno</h3>
+            {turno.espontaneo && (
+              <p className="texto-suave turno-espontaneo">
+                Lo reservaste sin convocatoria: tu donación repone el stock de la red.
+                {!grupo?.grupoSanguineo && ' Ese día el laboratorio determina tu grupo sanguíneo.'}
+              </p>
+            )}
             {sinConexion && (
               <div className="alert alert-warning">Estás sin conexión: te mostramos el turno que tenías guardado.</div>
             )}

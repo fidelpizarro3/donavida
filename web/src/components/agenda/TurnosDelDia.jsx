@@ -6,6 +6,14 @@ import { Esqueleto } from '../comunes/Esqueleto'
 import { LectorQr } from '../carne/LectorQr'
 import { ScanLine, Check, CalendarX } from 'lucide-react'
 
+// Qué pasó con el grupo al registrar la donación: el laboratorio lo determinó por primera vez, o corrigió el declarado
+function textoDelGrupo(grupo) {
+  if (!grupo) return ''
+  const ahora = grupoConFactor(grupo.grupoSanguineo, grupo.factorRh)
+  if (grupo.corregido) return ` Ojo: había declarado ${grupoConFactor(grupo.anterior.grupoSanguineo, grupo.anterior.factorRh)}; quedó ${ahora}, el del laboratorio.`
+  return ` Su grupo quedó verificado: ${ahora}.`
+}
+
 // "Donó 3 veces con DonaVida" (en la ficha del carné escaneado)
 function vecesQueDono(total) {
   if (total === 0) return 'Es su primera donación con DonaVida'
@@ -75,7 +83,7 @@ export function TurnosDelDia({ token, apiUrl }) {
       })
       const nombre = `${turno.donante.nombre} ${turno.donante.apellido}`
       setMensaje({
-        realizada: `¡Gracias, ${nombre}! La unidad ${datos.unidad?.codigo} ya está en el stock. Puede volver a donar desde el ${datos.aptoDesde}.`,
+        realizada: `¡Gracias, ${nombre}! La unidad ${datos.unidad?.codigo} ya está en el stock. Puede volver a donar desde el ${datos.aptoDesde}.${textoDelGrupo(datos.grupo)}`,
         rechazada: `Quedó registrado que ${nombre} no pasó el control médico.`,
         ausente: `Quedó registrado que ${nombre} no vino (sin penalización).`,
       }[resultado])
@@ -122,12 +130,20 @@ export function TurnosDelDia({ token, apiUrl }) {
           </div>
         )}
         <div className="necesidad-cabecera">
-          <span className={`grupo-chip grupo-chip-chico ${donante.grupoSanguineo ? '' : 'grupo-chip-vacio'}`}>
+          <span
+            className={`grupo-chip grupo-chip-chico ${donante.grupoSanguineo ? '' : 'grupo-chip-vacio'}`}
+            title={donante.grupoVerificado ? 'Grupo verificado por un laboratorio' : 'Grupo declarado por el donante'}
+          >
             {donante.grupoSanguineo ? grupoConFactor(donante.grupoSanguineo, donante.factorRh) : '?'}
           </span>
           <div className="necesidad-datos">
             <strong>{donante.nombre} {donante.apellido}</strong>
             <small>DNI {donante.documento} · de {turno.horaInicio} a {turno.horaFin}</small>
+            <small>
+              {turno.espontaneo ? 'Vino sin convocatoria' : 'Por una convocatoria'}
+              {' · '}
+              {!donante.grupoSanguineo ? 'no sabe su grupo' : donante.grupoVerificado ? 'grupo verificado' : 'grupo declarado, sin verificar'}
+            </small>
             {escaneado && <small>{vecesQueDono(donante.totalDonaciones)}</small>}
           </div>
           <span className={`badge ${estado.clase}`}>{estado.texto}</span>
@@ -159,10 +175,16 @@ export function TurnosDelDia({ token, apiUrl }) {
                 <option value="plaquetas">Plaquetas (vence en 5 días)</option>
               </select>
             </div>
-            {/* Criterio: si el grupo no estaba cargado, se completa acá */}
-            {!donante.grupoSanguineo && (
+            {/* El grupo con el que se rotula la unidad es el del laboratorio: si el del donante no está verificado
+                (no lo sabía o lo declaró él), se carga el resultado del análisis */}
+            {!donante.grupoVerificado && (
               <div className="form-group">
-                <label>Grupo confirmado en el análisis</label>
+                <label>Grupo y factor según el laboratorio</label>
+                {donante.grupoSanguineo && (
+                  <small className="texto-suave">
+                    Declaró {grupoConFactor(donante.grupoSanguineo, donante.factorRh)}: si el análisis da otro, cargá el del análisis.
+                  </small>
+                )}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <select name="grupoSanguineo" value={detalle.grupoSanguineo} onChange={cambiarDetalle} aria-label="Grupo">
                     {['O', 'A', 'B', 'AB'].map((g) => <option key={g} value={g}>{g}</option>)}
@@ -181,7 +203,7 @@ export function TurnosDelDia({ token, apiUrl }) {
                 disabled={ocupado}
                 onClick={() => registrar(turno, 'realizada', {
                   componente: detalle.componente,
-                  ...(!donante.grupoSanguineo && { grupoSanguineo: detalle.grupoSanguineo, factorRh: detalle.factorRh }),
+                  ...(!donante.grupoVerificado && { grupoSanguineo: detalle.grupoSanguineo, factorRh: detalle.factorRh }),
                 })}
               >
                 Registrar donación

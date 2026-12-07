@@ -13,6 +13,13 @@ import { House, IdCard, History, UserRound, LogOut, PauseCircle } from 'lucide-r
 
 const SIN_CONEXION = 'Estás sin conexión. Cuando vuelva, vas a ver tu perfil completo.'
 
+// De dónde sale el grupo: lo determinó un laboratorio en una donación, lo declaró el donante o todavía no se sabe
+function estadoDelGrupo(perfil) {
+  if (!perfil.grupoSanguineo) return { clase: 'grupo-estado-pendiente', texto: 'Tu grupo se determina en tu primera donación' }
+  if (perfil.grupoVerificado) return { clase: 'grupo-estado-verificado', texto: 'Grupo verificado por el laboratorio' }
+  return { clase: 'grupo-estado-declarado', texto: 'Grupo declarado por vos: se confirma cuando dones' }
+}
+
 // Secciones del perfil: en el celular son la barra de abajo
 const SECCIONES = [
   { id: 'inicio', texto: 'Inicio', icono: House },
@@ -203,6 +210,7 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
         <div className="donante-saludo">
           <span>Hola,</span>
           <h1>{perfil.nombre} {perfil.apellido}</h1>
+          <small className={`grupo-estado ${estadoDelGrupo(perfil).clase}`}>{estadoDelGrupo(perfil).texto}</small>
         </div>
         <button type="button" className="boton-icono" onClick={onCerrarSesion} aria-label="Cerrar sesión" title="Cerrar sesión">
           <LogOut size={18} />
@@ -236,6 +244,7 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
             apiUrl={apiUrl}
             actualizar={alertasRespondidas}
             onCambio={() => setTurnoCambios((n) => n + 1)}
+            grupo={{ grupoSanguineo: perfil.grupoSanguineo, factorRh: perfil.factorRh, verificado: perfil.grupoVerificado }}
           />
           {/* TAREA-3: habilitación para donar y cuestionario de aptitud */}
           <AptitudDonante token={token} apiUrl={apiUrl} idDonante={perfil.idDonante} />
@@ -276,19 +285,23 @@ export function PerfilDonante({ token, usuario, onCerrarSesion, apiUrl }) {
               {/* Criterio 1: Visualización del grupo sanguíneo */}
               <div>
                 <dt>Grupo y factor</dt>
-                <dd>
-                  {perfil.grupoSanguineo ? (
-                    <span className="badge badge-success">
+                <dd className="grupo-dato">
+                  {perfil.grupoSanguineo && (
+                    <span className={`badge ${perfil.grupoVerificado ? 'badge-success' : 'badge-warning'}`}>
                       {grupoConFactor(perfil.grupoSanguineo, perfil.factorRh)}
                     </span>
-                  ) : (
-                    <span className="badge badge-warning">Se confirma en tu primera donación</span>
                   )}
+                  <small className="texto-suave">{estadoDelGrupo(perfil).texto}</small>
                 </dd>
               </div>
             </dl>
-            {/* Si no lo sabía al registrarse, lo puede declarar una sola vez */}
-            {!perfil.grupoSanguineo && <DeclararGrupo guardar={guardarPerfil} />}
+            {/* Mientras ningún laboratorio lo haya verificado, lo puede declarar o corregir */}
+            {!perfil.grupoVerificado && (
+              <DeclararGrupo
+                guardar={guardarPerfil}
+                actual={perfil.grupoSanguineo ? { grupoSanguineo: perfil.grupoSanguineo, factorRh: perfil.factorRh } : null}
+              />
+            )}
           </div>
 
           {/* Ubicación y canales de aviso (los usan la convocatoria y las alertas) */}
