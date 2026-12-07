@@ -2,8 +2,8 @@
 // No toca la base: arma las filas en memoria y preparar.js las inserta.
 //
 // Reglas que respeta:
-//   - convoca solo a donantes con grupo compatible (compatibilidad.js), habilitados (cuestionario respondido, 56 días
-//     desde su última donación y sin diferimientos), con las alertas activas, dentro del radio, con menos de 4 alertas
+//   - convoca solo a donantes con grupo compatible (compatibilidad.js), habilitados (cuestionario respondido, 2 meses
+//     desde su última donación, sin pasar el tope del año y sin diferimientos), con las alertas activas, dentro del radio, con menos de 4 alertas
 //     en el mes y que no hayan sido convocados para esa misma necesidad (convocatoria.js)
 //   - cada convocatoria se recorta al cupo libre de la agenda y a lo que falta (cupoLibre)
 //   - el que acepta reserva un turno en una franja con lugar, antes de la fecha límite; ese día dona (realizada, o
@@ -25,7 +25,10 @@ const { DIAS_DE_VIDA, generarCodigo, calcularDiasRestantes } = require('../../sr
 const { unidadesQueSeLleganAUsar } = require('../../src/services/stockDemanda');
 const M = require('./mundo');
 
-const INTERVALO_DIAS = 56; // regla INTERVALO_SANGRE_ENTERA (preparar.js la verifica contra la base)
+// Las reglas de la base (preparar.js las verifica): 2 meses entre donaciones y un tope por año según el sexo
+// (Ministerio de Salud: los hombres hasta 4 veces y las mujeres 3; con sexo "x" rige el más bajo)
+const INTERVALO_MESES = 2;
+const MAXIMO_POR_ANIO = { masculino: 4, femenino: 3, x: 3 };
 const RADIO_KM = 20; // radio por defecto de una convocatoria (convocatorias.routes.js)
 const TOPE_ALERTAS_MES = 4; // tope por defecto (donante.tope_alertas_mes)
 const PLAZO_TRANSFERENCIA_HORAS = 24;
@@ -49,7 +52,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     franjas: [], necesidades: [], convocatorias: [], alertas: [], turnos: [], donaciones: [],
     unidades: [], movimientos: [], transferencias: [], items: [],
   };
-  const registros = []; // donaciones realizadas: preparar.js llama a registrarDonacion (56 días, grupo confirmado)
+  const registros = []; // donaciones realizadas: preparar.js llama a registrarDonacion (2 meses, tope, grupo verificado)
   const noAptos = []; // los que el hospital marcó no aptos en el control (marcarNoApto)
 
   const porId = new Map(instituciones.map((i) => [i.idInstitucion, i]));
@@ -210,6 +213,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
   for (const d of donantes) {
     d.alertasMes = new Map();
     d.ultimaDonacion = null;
+    d.fechasDonacion = [];
     d.noAptoHasta = null;
     d.turnoPendiente = null;
   }
@@ -217,7 +221,10 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     if (!d.cuestionario || d.registro > fecha) return false;
     // Diferimiento por el cuestionario (tatuaje, cirugía...): hasta null es sin fecha de fin
     if (d.excluido && fecha >= d.excluido.desde && (d.excluido.hasta === null || fecha < d.excluido.hasta)) return false;
-    if (d.ultimaDonacion && fecha < M.sumarDias(d.ultimaDonacion, INTERVALO_DIAS)) return false;
+    if (d.ultimaDonacion && fecha < M.sumarMeses(d.ultimaDonacion, INTERVALO_MESES)) return false;
+    // Tope del año: las donaciones de los 12 meses anteriores
+    const haceUnAnio = M.sumarMeses(fecha, -12);
+    if (d.fechasDonacion.filter((f) => f > haceUnAnio).length >= MAXIMO_POR_ANIO[d.sexo]) return false;
     if (d.noAptoHasta && fecha < d.noAptoHasta) return false;
     return true;
   }
@@ -390,6 +397,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
       extraccion: fecha, t, idDonacion: donacion.idDonacion,
     });
     d.ultimaDonacion = fecha;
+    d.fechasDonacion.push(fecha);
     registros.push({ idDonante: d.idDonante, fecha, grupoSanguineo: d.grupoSanguineo, factorRh: d.factorRh });
     if (nec.row.estado === 'abierta') {
       nec.donaciones++;
@@ -875,4 +883,4 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
 
 const minFecha = (a, b) => (a < b ? a : b);
 
-module.exports = { simular, INTERVALO_DIAS, RADIO_KM };
+module.exports = { simular, INTERVALO_MESES, RADIO_KM };

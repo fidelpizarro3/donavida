@@ -27,6 +27,7 @@ async function armarCarne(idUsuario) {
     nombre: donante.usuario.nombre,
     apellido: donante.usuario.apellido,
     grupoSanguineo: donante.grupoSanguineo, // null si todavía no lo sabe: se confirma en su primera donación
+    grupoVerificado: donante.grupoVerificado, // false: lo declaró él y el laboratorio lo confirma cuando done
     factorRh: donante.factorRh,
     totalDonaciones,
     habilitado: habilitacion.habilitado,
@@ -39,7 +40,7 @@ async function armarCarne(idUsuario) {
       fecha: formatearFecha(turno.franjaHoraria.fecha),
       horaInicio: formatearHora(turno.franjaHoraria.horaInicio),
       horaFin: formatearHora(turno.franjaHoraria.horaFin),
-      institucion: turno.franjaHoraria.institucion,
+      institucion: { nombre: turno.franjaHoraria.institucion.nombre, direccion: turno.franjaHoraria.institucion.direccion },
     },
   };
 }

@@ -33,6 +33,8 @@ function mapearPerfilDonante(donante) {
     sexo: donante.sexo,
     grupoSanguineo: donante.grupoSanguineo, // null si no lo conoce (Criterio 1)
     factorRh: donante.factorRh,
+    // true: lo determinó un laboratorio en una donación; false: lo declaró él y se confirma cuando done
+    grupoVerificado: donante.grupoVerificado,
     contactoHoraDesde: formatearHora(donante.contactoHoraDesde), // "HH:MM" (Criterio 2)
     contactoHoraHasta: formatearHora(donante.contactoHoraHasta), // "HH:MM" (Criterio 2)
     alertasPausadasHasta: formatearFecha(donante.alertasPausadasHasta), // "YYYY-MM-DD" o null (Criterio 3)
@@ -130,8 +132,8 @@ router.patch('/perfil', autenticar, autorizar('donante'), async (req, res) => {
     }
   }
 
-  // Grupo sanguíneo: el que no lo sabía al registrarse lo puede declarar después, grupo y factor juntos.
-  // Una sola vez: si ya estaba cargado (en el registro, acá o por una donación), no se puede cambiar
+  // Grupo sanguíneo: el que no lo sabía al registrarse lo puede declarar después, grupo y factor juntos, y corregir lo
+  // que declaró mientras ningún laboratorio lo haya verificado (en cada donación se determina el grupo).
   const declaraGrupo = grupoSanguineo !== undefined || factorRh !== undefined;
   if (declaraGrupo && (!GRUPOS_VALIDOS.includes(grupoSanguineo) || !FACTORES_VALIDOS.includes(factorRh))) {
     return datosInvalidos(res, 'Indicá grupoSanguineo (A, B, AB u O) y factorRh (positivo o negativo) juntos');
@@ -176,10 +178,10 @@ router.patch('/perfil', autenticar, autorizar('donante'), async (req, res) => {
     let donanteActualizado;
     if (declaraGrupo) {
       donanteActualizado = await prisma.$transaction(async (tx) => {
-        // Se guarda solo si todavía no tenía grupo, chequeando y cambiando en UNA operación:
-        // dos pedidos a la vez no pueden cargar dos grupos distintos
+        // Se guarda solo si su grupo no está verificado, chequeando y cambiando en UNA operación:
+        // si justo se registra una donación, no se pisa el grupo que determinó el laboratorio
         const { count } = await tx.donante.updateMany({
-          where: { idUsuario: req.usuario.id, grupoSanguineo: null },
+          where: { idUsuario: req.usuario.id, grupoVerificado: false },
           data: { grupoSanguineo, factorRh },
         });
         return count === 0 ? null : actualizar(tx);
@@ -190,7 +192,7 @@ router.patch('/perfil', autenticar, autorizar('donante'), async (req, res) => {
           return res.status(404).json({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Perfil de donante no encontrado' } });
         }
         return res.status(409).json({
-          error: { codigo: 'CONFLICTO', mensaje: 'Tu grupo sanguíneo ya está cargado y no se puede cambiar' },
+          error: { codigo: 'CONFLICTO', mensaje: 'Tu grupo sanguíneo ya lo determinó el laboratorio en una donación: no se puede cambiar' },
         });
       }
     } else {

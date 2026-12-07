@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { fechaLegible } from '../necesidades/textos'
+import { fechaLegible, grupoConFactor } from '../necesidades/textos'
 import { partesDeFecha, RESULTADOS_DONACION, guardarSinConexion, leerSinConexion } from './textos'
 import { descargarArchivo } from '../carne/textos'
 import { CircleCheck } from 'lucide-react'
@@ -68,7 +68,7 @@ export function HistorialDonante({ token, apiUrl, actualizar = 0 }) {
   if (error) return <div className="card"><div className="alert alert-danger">{error}</div></div>
   if (!historial) return null
 
-  const { totalDonaciones, donaciones, habilitado, aptoDesde } = historial
+  const { totalDonaciones, donaciones, habilitado, aptoDesde, motivo } = historial
 
   return (
     <section className="card">
@@ -90,7 +90,8 @@ export function HistorialDonante({ token, apiUrl, actualizar = 0 }) {
           {habilitado ? (
             <><strong><CircleCheck size={16} className="ico" aria-hidden="true" /> Podés donar</strong><span>Te avisamos cuando un hospital cercano te necesite</span></>
           ) : aptoDesde ? (
-            <><strong>Podés volver a donar desde el {fechaLegible(aptoDesde)}</strong><span>Entre donaciones tienen que pasar 56 días</span></>
+            // El motivo dice por qué espera: los 2 meses entre donaciones, o el tope del año (4 los hombres, 3 las mujeres)
+            <><strong>Podés volver a donar desde el {fechaLegible(aptoDesde)}</strong><span>{motivo ?? 'Entre una donación y otra tienen que pasar al menos 2 meses'}</span></>
           ) : (
             <><strong>Todavía no podés donar</strong><span>Completá el cuestionario de aptitud</span></>
           )}
@@ -112,6 +113,8 @@ export function HistorialDonante({ token, apiUrl, actualizar = 0 }) {
                 <span className="linea-tiempo-datos">
                   <strong>{d.institucion.nombre}</strong>
                   <small>{d.institucion.direccion}</small>
+                  {/* El grupo que determinó el laboratorio en esa donación */}
+                  {d.grupoSanguineo && <small>Grupo según el laboratorio: {grupoConFactor(d.grupoSanguineo, d.factorRh)}</small>}
                   {/* Criterio: después de donar puede descargar un comprobante (el PDF lo arma la API: necesita conexión) */}
                   {d.resultado === 'realizada' && !sinConexion && (
                     <button

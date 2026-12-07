@@ -5,7 +5,7 @@ const { parsearFecha } = require('../utils/formateadores');
 
 // El próximo turno reservado de un donante, de hoy en adelante, o null si no tiene.
 //   - idInstitucion: solo los turnos en ese hospital (cuando consulta una institución)
-//   - conInstitucion: trae también el nombre y la dirección del hospital (los muestra el carné)
+//   - conInstitucion: trae también el nombre, la dirección y la ubicación del hospital (el carné y el turno del donante)
 async function buscarProximoTurno(idDonante, { idInstitucion, conInstitucion = false } = {}) {
   return prisma.turno.findFirst({
     where: {
@@ -17,7 +17,7 @@ async function buscarProximoTurno(idDonante, { idInstitucion, conInstitucion = f
     orderBy: [{ franjaHoraria: { fecha: 'asc' } }, { franjaHoraria: { horaInicio: 'asc' } }],
     include: {
       franjaHoraria: conInstitucion
-        ? { include: { institucion: { select: { nombre: true, direccion: true } } } }
+        ? { include: { institucion: { select: { nombre: true, direccion: true, latitud: true, longitud: true } } } }
         : true,
     },
   });

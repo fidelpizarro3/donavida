@@ -1,18 +1,20 @@
 import { useState } from 'react'
 
-// El donante que no sabía su grupo al registrarse lo puede declarar acá, una sola vez:
-// después no se puede cambiar. Si no lo sabe, se completa cuando done.
+// El donante que no sabía su grupo al registrarse lo puede declarar acá, y corregir lo que declaró, mientras ningún
+// laboratorio lo haya verificado: en cada donación se determina el grupo, y ese reemplaza al declarado.
+// Si no lo sabe, no hace falta: se determina en su primera donación.
 // guardar(datos, textoExito) hace el PATCH /api/donantes/perfil en PerfilDonante y devuelve true si salió bien.
-export function DeclararGrupo({ guardar }) {
+// actual: el grupo declarado ({ grupoSanguineo, factorRh }), o null si todavía no cargó ninguno
+export function DeclararGrupo({ guardar, actual = null }) {
   const [abierto, setAbierto] = useState(false)
-  const [grupoSanguineo, setGrupoSanguineo] = useState('')
-  const [factorRh, setFactorRh] = useState('')
+  const [grupoSanguineo, setGrupoSanguineo] = useState(actual?.grupoSanguineo ?? '')
+  const [factorRh, setFactorRh] = useState(actual?.factorRh ?? '')
   const [guardando, setGuardando] = useState(false)
 
   if (!abierto) {
     return (
       <button type="button" className="btn-link declarar-grupo-abrir" onClick={() => setAbierto(true)}>
-        ¿Ya sabés tu grupo? Cargalo
+        {actual ? '¿Lo cargaste mal? Corregilo' : '¿Ya sabés tu grupo? Cargalo'}
       </button>
     )
   }
@@ -21,7 +23,8 @@ export function DeclararGrupo({ guardar }) {
     e.preventDefault()
     setGuardando(true)
     // Si sale bien, el perfil se actualiza con el grupo y este formulario deja de mostrarse
-    await guardar({ grupoSanguineo, factorRh }, `Grupo sanguíneo guardado: ${grupoSanguineo} ${factorRh === 'positivo' ? '(+)' : '(-)'}.`)
+    const guardado = await guardar({ grupoSanguineo, factorRh }, `Grupo sanguíneo guardado: ${grupoSanguineo} ${factorRh === 'positivo' ? '(+)' : '(-)'}.`)
+    if (guardado) setAbierto(false)
     setGuardando(false)
   }
 
@@ -42,7 +45,8 @@ export function DeclararGrupo({ guardar }) {
         </select>
       </div>
       <small className="declarar-grupo-aviso">
-        Revisalo bien: una vez guardado no lo vas a poder cambiar. Si no estás seguro, dejalo así y se carga cuando dones.
+        Lo usamos para avisarte cuando tu grupo hace falta. El laboratorio lo confirma la primera vez que dones y, si no
+        coincide, queda el del laboratorio. Si no estás seguro, no hace falta cargarlo.
       </small>
       <div className="declarar-grupo-acciones">
         <button type="submit" className="btn btn-primary btn-chico" disabled={guardando || !grupoSanguineo || !factorRh}>

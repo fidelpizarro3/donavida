@@ -361,6 +361,8 @@ describe('POST /api/panel/planificacion', () => {
       where: expect.objectContaining({ tipo: { in: ['ingreso', 'transferencia'] }, idInstitucionDestino: ID_INSTITUCION }),
     });
     expect(prisma.unidadSangre.findMany.mock.calls[0][0].where.idInstitucion).toBe(ID_INSTITUCION);
+    // La tasa de presentación cuenta solo las donaciones que vinieron por una convocatoria (no las espontáneas)
+    expect(prisma.donacion.count).toHaveBeenCalledWith({ where: expect.objectContaining({ turno: { idAlerta: { not: null } } }) });
     // Otras fuentes: lo cargado sin una donación de DonaVida y lo que llegó por transferencia
     const otras = prisma.movimientoUnidad.findMany.mock.calls.map(([c]) => c).find((c) => !consultaDeUsos(c));
     expect(otras.where).toMatchObject({

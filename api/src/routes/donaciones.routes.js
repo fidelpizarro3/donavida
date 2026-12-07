@@ -1,9 +1,10 @@
 // TAREA-11 de la planilla de Fidel (DV-11): registro de la donación e historial del donante.
 // El día del turno el hospital marca qué pasó. Con eso, sin que el donante haga nada:
 //   - la unidad entra al stock (función de DV-5, no se escribe directo en unidad_sangre)
-//   - arranca el nuevo período de espera de 56 días (función de DV-3)
-//   - si no sabía su grupo, queda completado
+//   - arranca el nuevo período de espera: 2 meses, o más si llegó al tope del año (función de DV-3)
+//   - el grupo que determinó el laboratorio queda en su perfil, verificado (si había declarado otro, se corrige)
 //   - su historial se actualiza
+// Si el turno fue espontáneo (sin convocatoria), la unidad va al stock pero no suma a ninguna necesidad.
 const { Router } = require('express');
 const prisma = require('../lib/prisma');
 const { autenticar, autorizar } = require('../middlewares/auth');
@@ -57,7 +58,8 @@ function validarRegistro({ idTurno, resultado, grupoSanguineo, factorRh, compone
 
 // POST /api/donaciones: el hospital registra qué pasó con un turno
 //   Body: { "idTurno": "<uuid>", "resultado": "realizada" | "rechazada" | "ausente",
-//           "grupoSanguineo": "O", "factorRh": "negativo",   ← obligatorio si el donante no lo tenía cargado
+//           "grupoSanguineo": "O", "factorRh": "negativo",   ← el que determinó el laboratorio: obligatorio salvo que
+//                                                               el donante ya lo tenga verificado de otra donación
 //           "componente": "globulos_rojos" }                  ← opcional, por defecto glóbulos rojos
 router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
   const datos = req.body ?? {};
@@ -72,7 +74,7 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
   // El turno tiene que ser de MI institución y seguir reservado (no se registra dos veces)
   const turno = await prisma.turno.findFirst({
     where: { idTurno: datos.idTurno, franjaHoraria: { idInstitucion } },
-    include: { franjaHoraria: true, donante: true, alerta: { include: { convocatoria: true } } },
+    include: { franjaHoraria: true, donante: true, alerta: { include: { convocatoria: true } } }, // alerta null: espontáneo
   });
   if (!turno) return responderError(res, 404, 'NO_ENCONTRADO', 'El turno no existe en tu agenda');
   if (turno.estado !== 'reservado') {
@@ -90,11 +92,17 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
     return res.status(201).json({ idTurno: turno.idTurno, estadoTurno: 'ausente', donacion: null, unidad: null });
   }
 
-  // Criterio: si el grupo no estaba cargado, se completa acá
-  const grupoSanguineo = datos.grupoSanguineo || turno.donante.grupoSanguineo;
-  const factorRh = datos.factorRh || turno.donante.factorRh;
+  // El grupo con el que se rotula la unidad es el del laboratorio. El que declaró el donante no alcanza: puede estar
+  // mal. Si no lo mandan, sirve el del perfil solo si ya lo había verificado un laboratorio en otra donación
+  const { donante } = turno;
+  const delPerfil = donante.grupoVerificado ? { grupoSanguineo: donante.grupoSanguineo, factorRh: donante.factorRh } : {};
+  const grupoSanguineo = datos.grupoSanguineo || delPerfil.grupoSanguineo;
+  const factorRh = datos.factorRh || delPerfil.factorRh;
   if (datos.resultado === 'realizada' && (!grupoSanguineo || !factorRh)) {
-    return datosInvalidos(res, 'El donante no tenía el grupo cargado: indicá grupoSanguineo y factorRh');
+    const motivo = donante.grupoSanguineo
+      ? 'El grupo del donante es declarado, no lo verificó un laboratorio'
+      : 'El donante no tenía el grupo cargado';
+    return datosInvalidos(res, `${motivo}: indicá grupoSanguineo y factorRh según el laboratorio`);
   }
 
   let resultado;
@@ -130,7 +138,9 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
 
       // La unidad cubre una de las que pidió la necesidad que originó la convocatoria (DV-4).
       // TAREA-13: suma con la misma función que las transferencias (DV-13). Si con esta se completa,
-      // la necesidad queda cubierta y se cierra su convocatoria (DV-14)
+      // la necesidad queda cubierta y se cierra su convocatoria (DV-14).
+      // Un turno espontáneo no vino por ninguna convocatoria: la unidad solo repone el stock
+      if (!turno.alerta) return { donacion, unidad, necesidad: null };
       const necesidad = await sumarCobertura(turno.alerta.convocatoria.idNecesidad, 1, tx);
       return { donacion, unidad, necesidad };
     });
@@ -139,7 +149,7 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
     throw err;
   }
 
-  // Criterio: arranca el nuevo período de espera (lo lee DV-3) y se completa el grupo si no estaba.
+  // Criterio: arranca el nuevo período de espera (lo lee DV-3) y el grupo del laboratorio queda en el perfil.
   // Va después de la transacción porque la función de DV-3 abre la suya
   let habilitacion = null;
   if (datos.resultado === 'realizada') {
@@ -162,6 +172,8 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
       fechaVencimiento: formatearFecha(unidad.fechaVencimiento),
     },
     aptoDesde: habilitacion?.aptoDesde ?? null,
+    // El grupo del perfil después de donar. corregido: el que había declarado era otro (anterior)
+    grupo: habilitacion?.grupo ?? null,
   });
 });
 
@@ -189,6 +201,9 @@ router.get('/mias', autenticar, autorizar('donante'), async (req, res) => {
       fecha: formatearFecha(d.fecha),
       resultado: d.resultado,
       institucion: d.institucion,
+      // El grupo que determinó el laboratorio en esa donación (null si no hubo análisis)
+      grupoSanguineo: d.grupoConfirmado,
+      factorRh: d.factorRhConfirmado,
     })),
   });
 });

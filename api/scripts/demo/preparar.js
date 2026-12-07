@@ -6,7 +6,7 @@
 //   1. borra y vuelve a crear la base donavida_demo (mismo Postgres de Docker; la base de desarrollo no se toca)
 //   2. arma las instituciones, los usuarios y los donantes (todos ficticios, ver mundo.js)
 //   3. simula ~6 meses de actividad de la red con las reglas del sistema (simulacion.js) y la guarda
-//   4. aplica la habilitación con las funciones de la API: cuestionario, 56 días entre donaciones, no apto
+//   4. aplica la habilitación con las funciones de la API: cuestionario, 2 meses entre donaciones y tope del año, no apto
 //   5. arma los casos de hoy con las funciones de la API: la urgencia de O− y las transferencias
 //   6. comprueba que cada pantalla muestre lo que dice la guía (docs/base-de-demo.md)
 // Las fechas son relativas a hoy: conviene correrlo la mañana de la presentación.
@@ -68,7 +68,7 @@ async function main() {
   const { responderCuestionario, registrarDonacion, marcarNoApto } = require('../../src/services/habilitacion');
   const { pedirTransferencia, aceptarTransferencia } = require('../../src/services/transferencias');
   const M = require('./mundo');
-  const { simular, INTERVALO_DIAS } = require('./simulacion');
+  const { simular, INTERVALO_MESES } = require('./simulacion');
   const { comprobar } = require('./comprobar');
 
   const hoy = obtenerFechaHoy();
@@ -77,9 +77,9 @@ async function main() {
   const uuid = () => crypto.randomUUID();
   const haceDias = (dias) => M.sumarDias(hoy, -dias);
 
-  // La simulación usa los mismos 56 días que la regla de la base
+  // La simulación usa los mismos 2 meses que la regla de la base
   const regla = await prisma.reglaElegibilidad.findUnique({ where: { codigo: 'INTERVALO_SANGRE_ENTERA' } });
-  if (regla?.diasDiferimiento !== INTERVALO_DIAS) salir('La regla INTERVALO_SANGRE_ENTERA no es de 56 días: revisá simulacion.js');
+  if (regla?.mesesDiferimiento !== INTERVALO_MESES) salir('La regla INTERVALO_SANGRE_ENTERA no es de 2 meses: revisá simulacion.js');
 
   // ─── Usuarios, instituciones y donantes ──────────────────────────────────────────────────────────────
   console.log('Armando las instituciones y los donantes...');

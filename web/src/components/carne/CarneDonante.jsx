@@ -113,7 +113,7 @@ export function CarneDonante({ token, apiUrl, idUsuario, actualizar = 0 }) {
   }
   if (!carne) return null
 
-  const { nombre, apellido, grupoSanguineo, factorRh, totalDonaciones, habilitado, aptoDesde, motivo, proximoTurno } = carne
+  const { nombre, apellido, grupoSanguineo, factorRh, grupoVerificado, totalDonaciones, habilitado, aptoDesde, motivo, proximoTurno } = carne
   const compartirConMenu = puedeCompartirImagenes()
 
   return (
@@ -153,7 +153,13 @@ export function CarneDonante({ token, apiUrl, idUsuario, actualizar = 0 }) {
           )}
         </div>
       </div>
-      {!grupoSanguineo && <p className="texto-suave">Tu grupo sanguíneo se confirma en tu primera donación.</p>}
+      {!grupoSanguineo && (
+        <p className="texto-suave">Tu grupo se determina en tu primera donación: podés reservar un turno sin convocatoria desde Inicio.</p>
+      )}
+      {/* Una copia guardada sin conexión puede no traer el dato: solo se avisa si se sabe que es declarado */}
+      {grupoSanguineo && grupoVerificado === false && (
+        <p className="texto-suave">Grupo declarado por vos: lo confirma el laboratorio cuando dones.</p>
+      )}
 
       {/* Criterio: el QR es el del próximo turno (cambia en cada turno, así no sirve una captura vieja) */}
       {proximoTurno ? (

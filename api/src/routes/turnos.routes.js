@@ -1,5 +1,7 @@
 // TAREA-10: el donante reserva un turno en una franja de la institución que lo convocó.
 // "Turno" = confirmar que va en ese rango de atención (no una cita a minuto exacto).
+// También puede reservar sin que lo convoquen (turno espontáneo, sin alerta): así se dona en Argentina, y es como
+// conoce su grupo quien no lo sabe (el laboratorio lo determina al donar).
 const { Router } = require('express');
 const { randomBytes } = require('crypto');
 const prisma = require('../lib/prisma');
@@ -34,6 +36,7 @@ class ErrorReserva extends Error {
 
 // Cómo se devuelve un turno (misma forma que GET /api/turnos/proximo en docs/contratos-api.md)
 function mapearTurno(turno) {
+  const { institucion } = turno.franjaHoraria;
   return {
     idTurno: turno.idTurno,
     estado: turno.estado,
@@ -43,6 +46,17 @@ function mapearTurno(turno) {
     horaFin: formatearHora(turno.franjaHoraria.horaFin),
     idInstitucion: turno.franjaHoraria.idInstitucion,
     idAlerta: turno.idAlerta, // con la alerta, el front sabe hasta qué fecha puede reprogramar
+    espontaneo: !turno.idAlerta, // lo reservó sin convocatoria
+    // El hospital, cuando se pidió (el donante lo necesita para el turno espontáneo, que no tiene alerta de donde sacarlo)
+    ...(institucion && {
+      institucion: {
+        idInstitucion: turno.franjaHoraria.idInstitucion,
+        nombre: institucion.nombre,
+        direccion: institucion.direccion,
+        latitud: Number(institucion.latitud),
+        longitud: Number(institucion.longitud),
+      },
+    }),
   };
 }
 
@@ -57,6 +71,7 @@ function mapearTurnoDelDia(turno) {
       documento: turno.donante.documento,
       grupoSanguineo: turno.donante.grupoSanguineo, // null si todavía no lo sabe: se confirma al donar
       factorRh: turno.donante.factorRh,
+      grupoVerificado: turno.donante.grupoVerificado, // false: lo declaró él; el laboratorio lo confirma al donar
     },
     resultadoDonacion: turno.donacion?.resultado ?? null,
   };
@@ -80,6 +95,33 @@ async function buscarTurnoPropio(idTurno, idUsuario) {
     where: { idTurno, donante: { idUsuario } },
     include: { franjaHoraria: true, alerta: { include: { convocatoria: { include: { necesidad: true } } } } },
   });
+}
+
+// Ocupa un lugar en la franja SOLO si sigue abierta, no pasó y le queda cupo: chequear y cambiar en una sola
+// operación, para que dos donantes no se queden con el último lugar a la vez. Va adentro de una transacción
+async function ocuparLugar(tx, idFranjaHoraria) {
+  const { count } = await tx.franjaHoraria.updateMany({
+    where: {
+      idFranjaHoraria,
+      cerrada: false,
+      fecha: { gte: parsearFecha(obtenerFechaHoy()) },
+      cupoOcupado: { lt: prisma.franjaHoraria.fields.cupoTotal },
+    },
+    data: { cupoOcupado: { increment: 1 } },
+  });
+  if (count === 0) {
+    throw new ErrorReserva(409, 'CONFLICTO', 'Esa franja se llenó o se cerró: elegí otro horario');
+  }
+}
+
+// Para un turno sin convocatoria: puede reservar si hoy está habilitado, o si para ese día ya lo va a estar
+// (por ejemplo, terminó de esperar los 2 meses). Devuelve el motivo para no dejarlo, o null
+function motivoParaNoReservar(habilitacion, fecha) {
+  if (habilitacion.habilitado) return null;
+  const esperaConFecha = habilitacion.cuestionarioCompleto && habilitacion.aptoDesde;
+  if (esperaConFecha && fecha >= habilitacion.aptoDesde) return null;
+  if (esperaConFecha) return `Podés volver a donar desde el ${fechaConDia(habilitacion.aptoDesde)}: elegí un horario desde ese día`;
+  return `Hoy no estás habilitado para donar: ${habilitacion.motivo}`;
 }
 
 // Solo se puede cambiar un turno reservado que todavía no pasó. Devuelve el mensaje de error, o null
@@ -122,7 +164,8 @@ router.get('/proximo', autenticar, autorizar('donante', 'institucion'), async (r
     }
   }
 
-  const turno = await buscarProximoTurno(idDonante, { idInstitucion });
+  // El donante recibe también el hospital: de un turno espontáneo no lo puede sacar de ninguna alerta
+  const turno = await buscarProximoTurno(idDonante, { idInstitucion, conInstitucion: req.usuario.rol === 'donante' });
   res.json(turno ? mapearTurno(turno) : null);
 });
 
@@ -181,21 +224,7 @@ router.post('/', autenticar, autorizar('donante'), async (req, res) => {
   let turno;
   try {
     turno = await prisma.$transaction(async (tx) => {
-      // Ocupa un lugar SOLO si la franja sigue abierta, no pasó y le queda cupo: chequear y cambiar
-      // en una sola operación, para que dos donantes no se queden con el último lugar a la vez
-      const { count } = await tx.franjaHoraria.updateMany({
-        where: {
-          idFranjaHoraria,
-          cerrada: false,
-          fecha: { gte: parsearFecha(obtenerFechaHoy()) },
-          cupoOcupado: { lt: prisma.franjaHoraria.fields.cupoTotal },
-        },
-        data: { cupoOcupado: { increment: 1 } },
-      });
-      if (count === 0) {
-        throw new ErrorReserva(409, 'CONFLICTO', 'Esa franja se llenó o se cerró: elegí otro horario');
-      }
-
+      await ocuparLugar(tx, idFranjaHoraria);
       return tx.turno.create({
         data: { idFranjaHoraria, idDonante: donante.idDonante, idAlerta, estado: 'reservado', codigoQr: generarCodigoQr() },
         include: { franjaHoraria: true },
@@ -208,6 +237,60 @@ router.post('/', autenticar, autorizar('donante'), async (req, res) => {
     // P2002: la base rechazó un duplicado (una alerta = un turno). La transacción ya liberó el lugar
     if (err.code === 'P2002') {
       return res.status(409).json({ error: { codigo: 'CONFLICTO', mensaje: 'Ya reservaste un turno para esta convocatoria' } });
+    }
+    throw err;
+  }
+
+  res.status(201).json(mapearTurno(turno));
+});
+
+// POST /api/turnos/espontaneos: reservar un turno sin que lo convoquen (no hace falta saber el grupo)
+//   Body: { "idFranjaHoraria": "<uuid>" }
+//   - la franja es de una institución aprobada, sigue abierta y le queda lugar
+//   - no tiene otro turno reservado (de hoy en adelante): primero lo cambia o lo cancela
+//   - está habilitado, o lo va a estar ese día (puede reservar para cuando termina su espera)
+router.post('/espontaneos', autenticar, autorizar('donante'), async (req, res) => {
+  const { idFranjaHoraria } = req.body ?? {};
+  if (!UUID_VALIDO.test(idFranjaHoraria ?? '')) {
+    return datosInvalidos(res, 'idFranjaHoraria es obligatorio y tiene que ser un identificador válido');
+  }
+
+  const donante = await prisma.donante.findUnique({ where: { idUsuario: req.usuario.id } });
+  if (!donante) {
+    return res.status(404).json({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'Perfil de donante no encontrado' } });
+  }
+
+  const franja = await prisma.franjaHoraria.findUnique({ where: { idFranjaHoraria }, include: { institucion: true } });
+  if (!franja || franja.institucion?.estado !== 'aprobada') {
+    return res.status(404).json({ error: { codigo: 'NO_ENCONTRADO', mensaje: 'La franja no existe' } });
+  }
+
+  const pendiente = await buscarProximoTurno(donante.idDonante);
+  if (pendiente) {
+    const cuando = fechaConDia(formatearFecha(pendiente.franjaHoraria.fecha));
+    return res.status(409).json({
+      error: { codigo: 'CONFLICTO', mensaje: `Ya tenés un turno el ${cuando}: si preferís otro día, cambialo o cancelalo primero` },
+    });
+  }
+
+  const habilitacion = await obtenerHabilitacion(donante.idDonante);
+  const motivo = motivoParaNoReservar(habilitacion, formatearFecha(franja.fecha));
+  if (motivo) {
+    return res.status(409).json({ error: { codigo: 'CONFLICTO', mensaje: motivo } });
+  }
+
+  let turno;
+  try {
+    turno = await prisma.$transaction(async (tx) => {
+      await ocuparLugar(tx, idFranjaHoraria);
+      return tx.turno.create({
+        data: { idFranjaHoraria, idDonante: donante.idDonante, idAlerta: null, estado: 'reservado', codigoQr: generarCodigoQr() },
+        include: { franjaHoraria: { include: { institucion: true } } },
+      });
+    });
+  } catch (err) {
+    if (err instanceof ErrorReserva) {
+      return res.status(err.status).json({ error: { codigo: err.codigo, mensaje: err.message } });
     }
     throw err;
   }
@@ -286,7 +369,8 @@ router.get('/qr/:codigo', autenticar, autorizar('institucion'), async (req, res)
 
 // PATCH /api/turnos/:idTurno: el donante reprograma su turno a otra franja del mismo hospital
 //   Body: { "idFranjaHoraria": "<uuid>" }
-// Se modifica el mismo turno (no se crea otro): así se respeta "una alerta = un turno"
+// Se modifica el mismo turno (no se crea otro): así se respeta "una alerta = un turno".
+// Un turno espontáneo no tiene fecha límite, pero sí la de su habilitación (no se adelanta a antes de poder donar)
 router.patch('/:idTurno', autenticar, autorizar('donante'), async (req, res) => {
   const turno = await buscarTurnoPropio(req.params.idTurno, req.usuario.id);
   if (!turno) {
@@ -312,28 +396,22 @@ router.patch('/:idTurno', autenticar, autorizar('donante'), async (req, res) => 
   if (nueva.idInstitucion !== turno.franjaHoraria.idInstitucion) {
     return datosInvalidos(res, 'Elegí un horario del mismo hospital');
   }
-  const { necesidad, decisionTurnos } = turno.alerta.convocatoria;
-  // TAREA-13: si la necesidad se cubrió y el hospital le pidió reprogramar, puede elegir cualquier día
-  if (decisionTurnos !== 'reprogramar' && nueva.fecha > necesidad.fechaLimite) {
-    return datosInvalidos(res, `La necesidad es hasta el ${formatearFecha(necesidad.fechaLimite)}: elegí una franja anterior`);
+  if (turno.alerta) {
+    const { necesidad, decisionTurnos } = turno.alerta.convocatoria;
+    // TAREA-13: si la necesidad se cubrió y el hospital le pidió reprogramar, puede elegir cualquier día
+    if (decisionTurnos !== 'reprogramar' && nueva.fecha > necesidad.fechaLimite) {
+      return datosInvalidos(res, `La necesidad es hasta el ${formatearFecha(necesidad.fechaLimite)}: elegí una franja anterior`);
+    }
+  } else {
+    const motivo = motivoParaNoReservar(await obtenerHabilitacion(turno.idDonante), formatearFecha(nueva.fecha));
+    if (motivo) return res.status(409).json({ error: { codigo: 'CONFLICTO', mensaje: motivo } });
   }
 
   let actualizado;
   try {
     actualizado = await prisma.$transaction(async (tx) => {
       // Ocupa el lugar nuevo solo si queda cupo (mismo control que al reservar)...
-      const { count } = await tx.franjaHoraria.updateMany({
-        where: {
-          idFranjaHoraria,
-          cerrada: false,
-          fecha: { gte: parsearFecha(obtenerFechaHoy()) },
-          cupoOcupado: { lt: prisma.franjaHoraria.fields.cupoTotal },
-        },
-        data: { cupoOcupado: { increment: 1 } },
-      });
-      if (count === 0) {
-        throw new ErrorReserva(409, 'CONFLICTO', 'Esa franja se llenó o se cerró: elegí otro horario');
-      }
+      await ocuparLugar(tx, idFranjaHoraria);
       // ...y libera el viejo: el lugar vuelve a quedar disponible
       await tx.franjaHoraria.update({
         where: { idFranjaHoraria: turno.idFranjaHoraria },
@@ -357,7 +435,7 @@ router.patch('/:idTurno', autenticar, autorizar('donante'), async (req, res) => 
 });
 
 // POST /api/turnos/:idTurno/cancelar: el donante avisa que no va.
-// El lugar vuelve a quedar disponible y la alerta pasa a "rechazada" (no se lo penaliza)
+// El lugar vuelve a quedar disponible y, si vino por una convocatoria, la alerta pasa a "rechazada" (no se lo penaliza)
 router.post('/:idTurno/cancelar', autenticar, autorizar('donante'), async (req, res) => {
   const turno = await buscarTurnoPropio(req.params.idTurno, req.usuario.id);
   if (!turno) {
@@ -373,10 +451,12 @@ router.post('/:idTurno/cancelar', autenticar, autorizar('donante'), async (req, 
       where: { idFranjaHoraria: turno.idFranjaHoraria },
       data: { cupoOcupado: { decrement: 1 } },
     });
-    await tx.alerta.update({
-      where: { idAlerta: turno.idAlerta },
-      data: { estado: 'rechazada', respondidaEn: new Date() },
-    });
+    if (turno.idAlerta) {
+      await tx.alerta.update({
+        where: { idAlerta: turno.idAlerta },
+        data: { estado: 'rechazada', respondidaEn: new Date() },
+      });
+    }
     return tx.turno.update({
       where: { idTurno: turno.idTurno },
       data: { estado: 'cancelado' },

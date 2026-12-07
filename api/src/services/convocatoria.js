@@ -1,13 +1,15 @@
 // TAREA-8: selección de donantes a convocar para una necesidad.
 //
 // Pasos para armar la lista:
-//   1) La base filtra: grupo compatible, habilitación vigente (TAREA-3), alertas no pausadas,
+//   1) La base filtra: grupo compatible, habilitación vigente (TAREA-3) y edad para donar, alertas no pausadas,
 //      con ubicación cargada y que no hayan sido convocados ya para esta misma necesidad.
+//      Los que no saben su grupo no entran: lo conocen donando sin convocatoria (turno espontáneo).
 //   2) En JS: tope de alertas del mes, canal de aviso, distancia y radio.
-//   3) Se ordena: primero grupo exacto, después compatible; dentro de cada uno, el más cercano primero.
+//   3) Se ordena: primero grupo exacto, después compatible; dentro de cada uno, primero los de grupo verificado por
+//      un laboratorio (el declarado puede estar mal) y después el más cercano.
 //   4) Se recorta al cupo libre de la agenda (eso lo hacen las rutas con cupoLibre()).
 const prisma = require('../lib/prisma');
-const { filtroDonantesHabilitados } = require('./habilitacion');
+const { filtroDonantesHabilitados, cargarReglaEdad } = require('./habilitacion');
 const { gruposCompatibles, esGrupoExacto } = require('./compatibilidad');
 const { distanciaKm } = require('./distancia');
 const { inicioDelMes } = require('./alertas');
@@ -39,17 +41,20 @@ function armarMotivo(donante, necesidad, km) {
   const grupo = esGrupoExacto(donante, necesidad)
     ? `Mismo grupo (${suGrupo})`
     : `Grupo compatible: ${suGrupo} puede donar ${COMPONENTES_TEXTO[necesidad.componente]} para ${pedido}`;
-  return `${grupo}. Habilitado para donar. A ${km} km de la institución.`;
+  // El grupo que declaró el donante lo confirma el laboratorio cuando dona
+  const declarado = donante.grupoVerificado === false ? ' (grupo declarado: se confirma al donar)' : '';
+  return `${grupo}${declarado}. Habilitado para donar. A ${km} km de la institución.`;
 }
 
 // Donantes que pueden ser convocados para la necesidad, ya ordenados. No recorta por cupo.
 // institucion: { latitud, longitud }. radioKm: distancia máxima.
 async function buscarCandidatos(necesidad, institucion, radioKm) {
   const hoy = parsearFecha(obtenerFechaHoy());
+  const reglaEdad = await cargarReglaEdad();
 
   const donantes = await prisma.donante.findMany({
     where: {
-      ...filtroDonantesHabilitados(),
+      ...filtroDonantesHabilitados({ reglaEdad }),
       usuario: { activo: true },
       latitud: { not: null },
       longitud: { not: null },
@@ -88,14 +93,15 @@ async function buscarCandidatos(necesidad, institucion, radioKm) {
       grupoSanguineo: donante.grupoSanguineo,
       factorRh: donante.factorRh,
       grupoExacto: esGrupoExacto(donante, necesidad),
+      grupoVerificado: donante.grupoVerificado,
       distanciaKm: km,
       canal,
       motivo: armarMotivo(donante, necesidad, km),
     });
   }
 
-  // Criterio: ordena por compatibilidad (exacto primero) y después por distancia
-  candidatos.sort((a, b) => (b.grupoExacto - a.grupoExacto) || (a.distanciaKm - b.distanciaKm));
+  // Criterio: ordena por compatibilidad (exacto primero), después el grupo verificado y por último la distancia
+  candidatos.sort((a, b) => (b.grupoExacto - a.grupoExacto) || (b.grupoVerificado - a.grupoVerificado) || (a.distanciaKm - b.distanciaKm));
   return candidatos;
 }
 

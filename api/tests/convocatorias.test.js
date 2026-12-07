@@ -5,6 +5,8 @@ const jwt = require('jsonwebtoken');
 
 // Base simulada: cada test decide qué devuelve cada consulta
 jest.mock('../src/lib/prisma', () => ({
+  // La regla de edad (16 a 65 años): la consulta la selección de donantes
+  reglaElegibilidad: { findUnique: jest.fn() },
   usuarioInstitucion: { findFirst: jest.fn() },
   necesidad: { findFirst: jest.fn(), updateMany: jest.fn() },
   donante: { findMany: jest.fn() },
@@ -20,6 +22,9 @@ const app = require('../src/app');
 const { distanciaKm } = require('../src/services/distancia');
 const { gruposCompatibles } = require('../src/services/compatibilidad');
 const { elegirCanal } = require('../src/services/convocatoria');
+const { sumarMeses } = require('../src/services/habilitacion');
+const { obtenerFechaHoy } = require('../src/utils/validaciones');
+const { parsearFecha } = require('../src/utils/formateadores');
 
 const ID_USUARIO = '11111111-1111-4111-8111-111111111111';
 const ID_INSTITUCION = '44444444-4444-4444-8444-444444444444';
@@ -171,6 +176,14 @@ describe('Criterio 2: filtra por compatibilidad, habilitación y alertas no paus
     expect(where.latitud).toEqual({ not: null });
   });
 
+  test('con la regla de edad, deja afuera a quien ya cumplió 66 (la edad para donar es de 16 a 65 años)', async () => {
+    prisma.reglaElegibilidad.findUnique.mockResolvedValue({ codigo: 'EDAD_PARA_DONAR', edadMin: 16, edadMax: 65 });
+    await proponer();
+    const { where } = prisma.donante.findMany.mock.calls[0][0];
+    // Nacidos después de este día: hoy todavía no cumplieron 66
+    expect(where.fechaNacimiento).toEqual({ gt: parsearFecha(sumarMeses(obtenerFechaHoy(), -66 * 12)) });
+  });
+
   test('quien llegó a su tope de alertas del mes no entra', async () => {
     prisma.donante.findMany.mockResolvedValue([donante(ID_CERCA, { _count: { alertas: 4 } })]);
     const res = await proponer();
@@ -210,6 +223,22 @@ describe('Criterio 3: ordena por compatibilidad y distancia, con el motivo', () 
     expect(primero.motivo).toMatch(/Mismo grupo \(A\+\)/);
     expect(primero.motivo).toMatch(/km/);
     expect(primero.canal).toBe('email');
+  });
+
+  test('dentro del mismo grupo, primero el verificado por un laboratorio; el declarado lo dice en el motivo', async () => {
+    prisma.franjaHoraria.count.mockResolvedValue(0);
+    prisma.necesidad.findFirst.mockResolvedValue({ ...NECESIDAD, unidadesSolicitadas: 10 });
+    prisma.donante.findMany.mockResolvedValue([
+      { ...DONANTE_CERCA, grupoVerificado: false },
+      { ...DONANTE_LEJOS, grupoVerificado: true },
+      { ...DONANTE_COMPATIBLE, grupoVerificado: true },
+    ]);
+    const res = await proponer({ radioKm: 100 });
+    // El exacto va primero aunque esté declarado: un O verificado para un A+ gasta sangre universal
+    expect(res.body.sugeridos.map((c) => c.idDonante)).toEqual([ID_LEJOS, ID_CERCA, ID_COMPATIBLE]);
+    const declarado = res.body.sugeridos.find((c) => c.idDonante === ID_CERCA);
+    expect(declarado.motivo).toContain('(grupo declarado: se confirma al donar)');
+    expect(res.body.sugeridos[0].motivo).not.toContain('declarado');
   });
 });
 

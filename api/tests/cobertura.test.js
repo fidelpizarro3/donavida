@@ -5,6 +5,8 @@ const jwt = require('jsonwebtoken');
 
 // Base simulada: cada test decide qué devuelve cada consulta
 jest.mock('../src/lib/prisma', () => ({
+  // La regla de edad (16 a 65 años): la consulta la selección de donantes
+  reglaElegibilidad: { findUnique: jest.fn() },
   usuarioInstitucion: { findFirst: jest.fn() },
   necesidad: { findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
   unidadSangre: { findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },

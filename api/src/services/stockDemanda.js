@@ -125,6 +125,7 @@ const MINIMO_ALERTAS = 10; // con menos datos que esto, la tasa propia no es con
 const TASA_POR_DEFECTO = 0.5; // supuesto inicial: de cada 2 convocados, 1 termina donando
 
 // De cada persona convocada, cuántas terminan donando: donaciones realizadas / alertas enviadas (últimos 90 días).
+// Solo cuentan las donaciones que vinieron por una convocatoria: las de turnos espontáneos no responden a ninguna alerta.
 // Se mide con los datos reales de la institución (o de la red, para el admin).
 async function estimarTasaPresentacion(idInstitucion) {
   const desde = new Date(Date.now() - DIAS_HISTORIAL * MS_POR_DIA);
@@ -133,7 +134,7 @@ async function estimarTasaPresentacion(idInstitucion) {
       where: { enviadaEn: { gte: desde }, convocatoria: { necesidad: { idInstitucion } } },
     }),
     prisma.donacion.count({
-      where: { resultado: 'realizada', fecha: { gte: desde }, idInstitucion },
+      where: { resultado: 'realizada', fecha: { gte: desde }, idInstitucion, turno: { idAlerta: { not: null } } },
     }),
   ]);
 
