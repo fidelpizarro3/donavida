@@ -14,6 +14,7 @@ export function NecesidadesEnVivo({ apiUrl }) {
   const [indice, setIndice] = useState(0)
   const [ubicacion, setUbicacion] = useState(null)
   const [pidiendo, setPidiendo] = useState(false)
+  const [errorUbicacion, setErrorUbicacion] = useState(null)
 
   const cantidad = necesidades?.length ?? 0
 
@@ -26,10 +27,12 @@ export function NecesidadesEnVivo({ apiUrl }) {
 
   const usarUbicacion = async () => {
     setPidiendo(true)
+    setErrorUbicacion(null)
     try {
       setUbicacion(await pedirUbicacion())
-    } catch {
-      // Si no la comparte, se sigue mostrando la dirección del hospital
+    } catch (err) {
+      // Se sigue mostrando la dirección del hospital, y se explica por qué no se pudo (y cómo habilitarlo)
+      setErrorUbicacion(err.message)
     } finally {
       setPidiendo(false)
     }
@@ -109,6 +112,9 @@ export function NecesidadesEnVivo({ apiUrl }) {
             </button>
           )}
         </div>
+        {errorUbicacion && !ubicacion && (
+          <small className="ubicacion-error" role="alert">{errorUbicacion}</small>
+        )}
       </div>
       <div className="aviso-flotante">
         <span className="punto-vivo" />
