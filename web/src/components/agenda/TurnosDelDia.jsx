@@ -185,7 +185,7 @@ export function TurnosDelDia({ token, apiUrl }) {
                     Declaró {grupoConFactor(donante.grupoSanguineo, donante.factorRh)}: si el análisis da otro, cargá el del análisis.
                   </small>
                 )}
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <select name="grupoSanguineo" value={detalle.grupoSanguineo} onChange={cambiarDetalle} aria-label="Grupo">
                     {['O', 'A', 'B', 'AB'].map((g) => <option key={g} value={g}>{g}</option>)}
                   </select>

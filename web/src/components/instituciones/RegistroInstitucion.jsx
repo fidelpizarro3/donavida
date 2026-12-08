@@ -117,7 +117,7 @@ export function RegistroInstitucion({ onRegistroExitoso, onIrALogin, apiUrl }) {
           </div>
         </div>
 
-        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" className="btn btn-primary" disabled={cargando}>
             {cargando ? 'Registrando...' : 'Completar Registro'}
           </button>

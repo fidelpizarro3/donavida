@@ -3698,3 +3698,30 @@ input[type='radio'] {
   flex: 1;
   min-width: 14rem;
 }
+
+/* Celular: la barra de arriba no entra en una sola línea (logo + Ingresar + Quiero donar + Soy una institución).
+   El logo queda arriba y los tres botones abajo, en una fila, un poco más chicos */
+@media (max-width: 560px) {
+  .barra {
+    flex-wrap: wrap;
+    row-gap: 0.5rem;
+  }
+
+  .barra-nav {
+    width: 100%;
+    gap: 0.3rem;
+  }
+
+  .barra-nav .nav-link,
+  .barra-nav .btn-chico {
+    padding: 0.45rem 0.65rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+  }
+}
+
+/* Nada se sale hacia los costados (por ejemplo, la tarjeta girada del inicio): sin scroll horizontal en el celular.
+   clip (y no hidden) no crea un contenedor de scroll, así la barra de arriba sigue fija */
+.app {
+  overflow-x: clip;
+}
