@@ -1,7 +1,7 @@
 const { Router } = require("express");
 const prisma = require("../lib/prisma");
 const { autenticar, autorizar } = require("../middlewares/auth");
-const { datosInvalidos } = require("../utils/validaciones");
+const { datosInvalidos, esTexto, validarUbicacion } = require("../utils/validaciones");
 
 const router = Router();
 
@@ -116,14 +116,25 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
     return datosInvalidos(res, "tipo debe ser 'hospital' o 'banco_de_sangre'");
   }
 
+  // Los mismos límites que la base: si un dato no entra, se avisa qué corregir en vez de un error interno
+  if (!esTexto(nombre, 150)) return datosInvalidos(res, 'El nombre tiene que tener entre 1 y 150 caracteres');
+  if (!esTexto(direccion, 255)) return datosInvalidos(res, 'La dirección tiene que tener entre 1 y 255 caracteres');
+  if (!esTexto(cargo, 100)) return datosInvalidos(res, 'El cargo tiene que tener entre 1 y 100 caracteres');
+  if (documentacionUrl && (!esTexto(documentacionUrl, 500) || !/^https?:\/\//i.test(documentacionUrl.trim()))) {
+    return datosInvalidos(res, 'El link de la documentación tiene que empezar con http:// o https:// (máximo 500 caracteres)');
+  }
+  // Coordenadas reales del planeta (la columna admite hasta 999,999999: un número sin el punto decimal la desbordaba)
+  const errorUbicacion = validarUbicacion(latitud, longitud);
+  if (errorUbicacion) return datosInvalidos(res, errorUbicacion);
+
   // se crea la institucion primero, y con ese id crea el usuario_institucion
   const institucion = await prisma.$transaction(async (tx) => {
     const nuevaInstitucion = await tx.institucion.create({
       data: {
-        nombre,
-        direccion,
+        nombre: nombre.trim(),
+        direccion: direccion.trim(),
         tipo,
-        documentacionUrl: documentacionUrl ?? null,
+        documentacionUrl: documentacionUrl ? documentacionUrl.trim() : null,
         estado: 'pendiente',
         latitud,
         longitud,
@@ -134,7 +145,7 @@ router.post('/', autenticar, autorizar('institucion'), async (req, res) => {
       data: {
         idUsuario: req.usuario.id,
         idInstitucion: nuevaInstitucion.idInstitucion,
-        cargo,
+        cargo: cargo.trim(),
       },
     });
 

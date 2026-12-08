@@ -3685,3 +3685,16 @@ input[type='radio'] {
   font-size: 0.82rem;
   line-height: 1.4;
 }
+
+/* Alta de institución: botón de ubicación con la ayuda al lado */
+.ubicacion-alta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.ubicacion-alta small {
+  flex: 1;
+  min-width: 14rem;
+}
