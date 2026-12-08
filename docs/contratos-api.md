@@ -150,10 +150,13 @@ Son los definidos en `schema.prisma`; cambiarlos requiere una migración.
   - `grupoSanguineo` y `factorRh` son opcionales: si se desconoce el grupo, ambos se omiten o envían como `null` (se completan en la 1ra donación). Si se informa uno, deben enviarse ambos.
   - `contactoHoraDesde` y `contactoHoraHasta` son opcionales: si se informan, deben enviarse ambos en formato `HH:MM` con `desde < hasta`.
 - **Body para rol `institucion`:** `{ "email": "...", "password": "...", "nombre": "...", "apellido": "...", "rol": "institucion" }`.
-- **201:** `{ "idUsuario": "<uuid>", "email": "ana@mail.com", "nombre": "Ana", "apellido": "Paz", "rol": "donante", "emailVerificado": false, "mensaje": "..." }`
+- **201:** `{ "email": "ana@mail.com", "nombre": "Ana", "apellido": "Paz", "rol": "donante", "emailVerificado": false, "mensaje": "..." }`
 - Envía un correo con el enlace de activación `APP_URL/?token=<token>` (vence en 24 horas). El token **nunca** viaja en
   la respuesta. Si el correo no se pudo enviar, el registro igual se completa y `mensaje` indica que se pida un enlace nuevo.
-- **Errores:** 400 `DATOS_INVALIDOS`, 409 `CONFLICTO` (email o documento ya registrado).
+- **Email o documento ya registrados:** responde **el mismo 201** que un registro nuevo (sin crear nada), para que no se pueda
+  averiguar quién es donante probando datos. El aviso va solo al correo del dueño de la cuenta: si nunca la activó, le llega
+  otra vez el enlace de activación; si no, un aviso de que alguien intentó registrarse con sus datos.
+- **Errores:** 400 `DATOS_INVALIDOS`.
 
 #### `POST /api/auth/verificar-email` ✅ implementado
 
