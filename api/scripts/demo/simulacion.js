@@ -160,7 +160,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
   // ─── Necesidades ─────────────────────────────────────────────────────────────────────────────────────
   const necesidades = [];
   const abiertas = new Map(); // una abierta por institución, componente y grupo (la última publicada)
-  function crearNecesidad({ inst, componente, g, solicitadas, urgencia, fechaLimite, t, deGuion = false }) {
+  function crearNecesidad({ inst, componente, g, solicitadas, urgencia, fechaLimite, t }) {
     const row = {
       idNecesidad: uuid(), idInstitucion: inst.idInstitucion, grupoSanguineo: g.grupoSanguineo, factorRh: g.factorRh,
       componente, unidadesSolicitadas: solicitadas, unidadesCubiertas: 0, urgencia, fechaLimite,
@@ -169,7 +169,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     filas.necesidades.push(row);
     const nec = {
       row, inst, convocatorias: [], alertas: [], convocados: new Set(), reservados: new Set(),
-      enCamino: 0, donaciones: 0, transferencias: 0, rondas: 0, deGuion,
+      enCamino: 0, donaciones: 0, transferencias: 0, rondas: 0,
     };
     necesidades.push(nec);
     abiertas.set(claveStock(inst.idInstitucion, componente, g.grupoSanguineo, g.factorRh), nec);
@@ -206,7 +206,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     nec.row.unidadesCubiertas = Math.min(nec.row.unidadesSolicitadas, nec.row.unidadesCubiertas + unidades);
     if (nec.row.unidadesCubiertas >= nec.row.unidadesSolicitadas) cerrar(nec, 'cubierta', t);
   }
-  // Regional: en sus últimos días no publica sola (los casos de hoy los arma el guion), así el cuadro queda prolijo
+  // Regional: en sus últimos días no publica sola (la urgencia de hoy se publica en vivo), así el cuadro queda prolijo
   const ultimoDiaAutomatico = M.sumarDias(hoy, -16);
 
   // ─── Donantes ────────────────────────────────────────────────────────────────────────────────────────
@@ -251,14 +251,13 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     return lista;
   }
 
-  // Una ronda de convocatoria. forzados: donantes del guion con lo que van a hacer; forzarPrimeros: a los primeros
-  // candidatos comunes se les fija la respuesta (para tener turnos hoy); maximo: cuántos convoca como mucho
-  function convocar(nec, t, { forzados = [], forzarPrimeros = null, maximo = null } = {}) {
+  // Una ronda de convocatoria. forzados: donantes del guion con lo que van a hacer
+  function convocar(nec, t, { forzados = [] } = {}) {
     if (nec.row.estado !== 'abierta') return null;
     const fecha = M.fechaDe(t);
     const faltan = Math.max(0, nec.row.unidadesSolicitadas - nec.row.unidadesCubiertas - nec.enCamino);
     const cupo = Math.min(lugaresLibres(nec.inst.idInstitucion, fecha, nec.row.fechaLimite), faltan);
-    const objetivo = maximo ?? Math.max(0, faltan - nec.reservados.size);
+    const objetivo = Math.max(0, faltan - nec.reservados.size);
     const cantidad = Math.min(cupo, objetivo);
 
     const elegidos = forzados.map(({ d, accion }) => {
@@ -272,7 +271,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     });
     const comunes = candidatos(nec, t, new Set(forzados.map((f) => f.d.idDonante)))
       .slice(0, Math.max(0, cantidad - elegidos.length));
-    if (forzarPrimeros) comunes.slice(0, forzarPrimeros.cantidad).forEach((c) => { c.accion = forzarPrimeros.accion; });
     elegidos.push(...comunes);
     if (elegidos.length === 0) return null;
 
@@ -626,7 +624,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
 
   // ─── Guion: los casos de la demo, con la misma mecánica que el resto ─────────────────────────────────
   const donantePorGuion = new Map(donantes.filter((d) => d.guion).map((d) => [d.guion, d]));
-  const casos = { necesidadHoy: null };
   // Las donaciones de la historia de cada donante del guion: dos días antes el hospital convoca y el donante acepta
   for (const d of donantePorGuion.values()) {
     for (const dias of d.donacionesGuion) {
@@ -635,8 +632,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
       programar(M.momento(M.sumarDias(dia, -2), 9, 0), 'guionDonacion', { d, inst: regional, dia });
     }
   }
-  programar(M.momento(M.sumarDias(hoy, -3), 8, 15), 'guionNecesidadHoy', {});
-  programar(M.momento(M.sumarDias(hoy, -1), 18, 30), 'guionSegundaRonda', {});
 
   function guionDonacion({ t, d, inst, dia }) {
     const g = { grupoSanguineo: d.grupoSanguineo, factorRh: d.factorRh };
@@ -661,31 +656,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     });
     programar(M.momento(M.sumarDias(M.fechaDe(t), 2), 9, 30), 'convocar', { nec, seguir: true });
   }
-  // Hace 3 días el Regional publicó 8 unidades de O+ (cirugía programada). Lucía y otros dos tienen turno hoy
-  function guionNecesidadHoy({ t }) {
-    const nec = crearNecesidad({
-      inst: regional, componente: 'globulos_rojos', g: { grupoSanguineo: 'O', factorRh: 'positivo' },
-      solicitadas: 8, urgencia: 'normal', fechaLimite: M.sumarDias(hoy, 6), t, deGuion: true,
-    });
-    casos.necesidadHoy = nec.row;
-    const tresDias = M.sumarDias(hoy, -3);
-    convocar(nec, M.sumarMinutos(t, 75), {
-      forzados: [{
-        d: donantePorGuion.get('lucia'),
-        accion: { respuesta: 'aceptada', respondeEn: M.momento(tresDias, 20, 10), turno: { dia: hoy, franja: 'manana' } },
-      }],
-      forzarPrimeros: {
-        cantidad: 2,
-        accion: { respuesta: 'aceptada', respondeEn: M.momento(tresDias, 13, 40), turno: { dia: hoy, franja: 'tarde' } },
-      },
-      maximo: 6,
-    });
-  }
-  // Ayer a la tarde el Regional volvió a convocar: a Martín le llegó la alerta y todavía no contestó
-  function guionSegundaRonda({ t }) {
-    const nec = necesidades.find((n) => n.row === casos.necesidadHoy);
-    convocar(nec, t, { forzados: [{ d: donantePorGuion.get('martin'), accion: { respuesta: 'ninguna' } }], maximo: 4 });
-  }
 
   // ─── Los días, uno por uno ───────────────────────────────────────────────────────────────────────────
   function manejar({ t, tipo, datos }) {
@@ -700,7 +670,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
       case 'cobertura': return buscarCobertura(e);
       case 'convocar': {
         const { nec, seguir } = e;
-        if (nec.row.estado !== 'abierta' || nec.deGuion) return;
+        if (nec.row.estado !== 'abierta') return;
         convocar(nec, t);
         // Mientras no se cubra, el hospital vuelve a convocar: al día siguiente si es urgente, si no a los dos días
         // (como mucho, cinco rondas)
@@ -719,8 +689,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
       case 'recibirTransferencia': return recibirTransferencia(e);
       case 'cerrarAMano': return e.nec.row.estado === 'abierta' ? cerrar(e.nec, 'cerrada_manual', t) : undefined;
       case 'guionDonacion': return guionDonacion(e);
-      case 'guionNecesidadHoy': return guionNecesidadHoy(e);
-      case 'guionSegundaRonda': return guionSegundaRonda(e);
       default: throw new Error(`Evento desconocido: ${tipo}`);
     }
   }
@@ -773,7 +741,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
 
   // Ajusta el stock del Regional (glóbulos rojos) con usos e ingresos de ayer a la noche, para que hoy:
   //   O− tenga 1 unidad (rojo, con la urgencia de hoy), A+ esté en amarillo (4 o 5 días) y el resto en verde
-  // y deja al banco de sangre con unidades para prestar (O− para la cobertura en la red, O+ para la transferencia).
+  // y deja al banco de sangre con justo 4 unidades de O− para prestar (la cobertura en la red de la urgencia).
   function ajustarStockFinal() {
     const ayer = M.sumarDias(hoy, -1);
     const desdeConsumo = new Date(ahora.getTime() - 30 * DIA_MS); // la misma ventana que el cuadro (TAREA-15)
@@ -805,9 +773,6 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
       extraccion: ayer, t: M.sumarMinutos(M.momento(ayer, hora), minuto++ % 90),
     });
 
-    const necesitandoOPositivo = casos.necesidadHoy
-      ? casos.necesidadHoy.unidadesSolicitadas - casos.necesidadHoy.unidadesCubiertas
-      : 0;
     for (const g of M.GRUPOS) {
       const nombre = M.claveGrupo(g);
       for (let vuelta = 0; vuelta < 200; vuelta++) {
@@ -824,27 +789,24 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
           if (dias > 5) { if (!usarAyer(g)) break; continue; }
           break;
         }
-        // El resto en verde: al menos 8 días de cobertura (o alguna unidad si casi no se usa) y lo que se va a prestar
-        const minimoPropio = nombre === 'B+' ? 6 : nombre === 'O+' ? necesitandoOPositivo + 3 : 1;
+        // El resto en verde: al menos 8 días de cobertura (o alguna unidad si casi no se usa)
+        const minimoPropio = nombre === 'B+' || nombre === 'O+' ? 3 : 1;
         if (hay < minimoPropio || (dias !== null && dias < 8)) { ingresarAyer(regional, g); continue; }
         break;
       }
     }
-    // En la red: el banco de sangre puede prestar justo 2 unidades de O− (la urgencia de hoy se cubre en parte con la
-    // red y el resto se convoca) y tiene O+ para la transferencia en camino. Los otros hospitales no tienen O− de sobra
+    // En la red: el banco de sangre puede prestar justo 4 unidades de O− (de las 6 de la urgencia de hoy, las otras 2
+    // se convocan). Los otros hospitales no tienen O− de sobra: no prestan
     const oNegativo = M.GRUPOS.find((x) => M.claveGrupo(x) === 'O−');
-    const oPositivo = M.GRUPOS.find((x) => M.claveGrupo(x) === 'O+');
     for (const inst of instituciones) {
       if (inst === regional) continue;
-      const minimoDe = (g) => minimos.get(claveStock(inst.idInstitucion, 'globulos_rojos', g.grupoSanguineo, g.factorRh)) ?? 0;
-      const sirven = (g, dias = 0) => vigentes(inst.idInstitucion, 'globulos_rojos', g, M.sumarDias(hoy, dias)).filter((u) => !u.enTransferencia).length;
-      const tope = minimoDe(oNegativo) + (inst.colecta ? 2 : 0);
-      while (sirven(oNegativo) > tope) {
+      const minimo = minimos.get(claveStock(inst.idInstitucion, 'globulos_rojos', oNegativo.grupoSanguineo, oNegativo.factorRh)) ?? 0;
+      const sirven = () => vigentes(inst.idInstitucion, 'globulos_rojos', oNegativo, hoy).filter((u) => !u.enTransferencia).length;
+      const tope = minimo + (inst.colecta ? 4 : 0);
+      while (sirven() > tope) {
         if (!usarEn(inst, oNegativo)) break;
       }
-      if (!inst.colecta) continue;
-      while (sirven(oNegativo) < tope) ingresarAyer(inst, oNegativo, 11);
-      while (sirven(oPositivo, 3) < minimoDe(oPositivo) + 3) ingresarAyer(inst, oPositivo, 11);
+      while (sirven() < tope) ingresarAyer(inst, oNegativo, 11);
     }
   }
 
@@ -878,7 +840,7 @@ function simular({ azar, hoy, ahora, instituciones, donantes, minimos }) {
     d.alertasMesActual = d.alertasMes.get(mesHoy) ?? 0;
   }
 
-  return { filas, registros, noAptos, casos };
+  return { filas, registros, noAptos };
 }
 
 const minFecha = (a, b) => (a < b ? a : b);

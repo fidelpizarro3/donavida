@@ -217,36 +217,25 @@ const APELLIDOS = [
   'Cáceres', 'Arias', 'Figueroa', 'Correa', 'Maldonado', 'Rivero', 'Miranda', 'Mansilla', 'Farías', 'Roldán',
   'Guzmán', 'Agüero', 'Lucero', 'Cruz', 'Páez', 'Escobar', 'Mendoza', 'Barrios', 'Bustos', 'Ávila',
 ];
-const CANTIDAD_DONANTES = 420;
+// Pocos donantes, para que la demo se siga fácil. Ninguno de los generados es O−: los únicos O− son los dos del guion
+const CANTIDAD_DONANTES = 20;
 
-// Los donantes de los casos de la demo, con su historia armada a propósito (ver el guion en simulacion.js).
-// dias: días antes de hoy (un domingo se corre al sábado, porque los domingos no hay agenda)
+// Los donantes de la demo, con su historia armada a propósito (ver el guion en simulacion.js).
+// Son los únicos O− de la red: cuando en la presentación el Regional publica en vivo la urgencia de O− (6 unidades),
+// el banco de sangre puede prestar 4 y la convocatoria sugiere a estos dos para las 2 que faltan.
+// donaciones: días antes de hoy (un domingo se corre al sábado, porque los domingos no hay agenda)
 const DONANTES_GUION = {
-  lucia: {
-    email: 'lucia', nombre: 'Lucía', apellido: 'Fernández', sexo: 'femenino', grupoSanguineo: 'O', factorRh: 'positivo',
-    nacimiento: '1994-03-14', latitud: -38.9475, longitud: -68.0705, registro: -400,
-    // Dos en el año: hoy está habilitada y tiene turno. Con la de hoy llega a 3, el máximo del año para las mujeres
-    donaciones: [-183, -70], // la última, hace más de 2 meses antes de la convocatoria de hace 3 días
+  camila: {
+    email: 'camila', nombre: 'Camila', apellido: 'Torres', sexo: 'femenino', grupoSanguineo: 'O', factorRh: 'negativo',
+    nacimiento: '1996-05-12', latitud: -38.944, longitud: -68.0615, registro: -500,
+    // A pocas cuadras del Regional: es la primera que sugiere la convocatoria. Donó hace 5 meses: hoy está habilitada
+    donaciones: [-150],
   },
-  martin: {
-    email: 'martin', nombre: 'Martín', apellido: 'Gómez', sexo: 'masculino', grupoSanguineo: 'O', factorRh: 'positivo',
-    nacimiento: '1989-08-02', latitud: -38.9551, longitud: -68.0488, registro: -300,
-    donaciones: [-101], // ayer le llegó una alerta que todavía no contestó
-  },
-  sofia: {
-    email: 'sofia', nombre: 'Sofía', apellido: 'Herrera', sexo: 'femenino', grupoSanguineo: 'B', factorRh: 'positivo',
-    nacimiento: '1998-11-21', latitud: -38.9398, longitud: -68.0812, registro: -250,
-    donaciones: [-20], // donó hace 20 días: todavía no puede volver a donar
-  },
-  diego: {
-    email: 'diego', nombre: 'Diego', apellido: 'Castro', sexo: 'masculino', grupoSanguineo: 'O', factorRh: 'positivo',
-    nacimiento: '1992-06-09', latitud: -38.9602, longitud: -68.0655, registro: -350,
-    donaciones: [-150], tatuaje: -60, // se tatuó hace 2 meses: diferido por el cuestionario
-  },
-  tomas: {
-    email: 'tomas', nombre: 'Tomás', apellido: 'Ibáñez', sexo: 'masculino', grupoSanguineo: null, factorRh: null,
-    nacimiento: '2003-01-27', latitud: -38.9493, longitud: -68.0569, registro: -9,
-    donaciones: [], // recién registrado y sin grupo: se completa en su primera donación
+  bruno: {
+    email: 'bruno', nombre: 'Bruno', apellido: 'Medina', sexo: 'masculino', grupoSanguineo: 'O', factorRh: 'negativo',
+    nacimiento: '1991-09-03', latitud: -38.955, longitud: -68.048, registro: -420,
+    // A unos 2 km del Regional: el segundo que sugiere. Donó hace 4 meses: hoy está habilitado
+    donaciones: [-120],
   },
 };
 
