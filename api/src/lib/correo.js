@@ -1,13 +1,48 @@
 const nodemailer = require('nodemailer');
 
-// En desarrollo los correos los recibe Mailpit (docker compose) y se ven en http://localhost:8025
+// Dos formas de mandar un correo, según dónde corre la API:
+//   - producción (con BREVO_API_KEY): por la API de Brevo, por HTTPS. El hosting bloquea las conexiones SMTP
+//     de salida (para que no se use para spam), pero no HTTPS
+//   - desarrollo (sin BREVO_API_KEY): por SMTP. Los recibe Mailpit (docker compose) y se ven en http://localhost:8025
+// En los dos casos, si el envío no termina en 10 segundos se corta: quien se registra no se queda esperando
+const ESPERA_MAXIMA_MS = 10 * 1000;
+
 const transporte = nodemailer.createTransport({
   host: process.env.SMTP_HOST || 'localhost',
   port: Number(process.env.SMTP_PORT) || 1025,
   auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+  connectionTimeout: ESPERA_MAXIMA_MS,
+  greetingTimeout: ESPERA_MAXIMA_MS,
+  socketTimeout: ESPERA_MAXIMA_MS,
 });
 
 const REMITENTE = process.env.MAIL_FROM || 'DonaVida <no-responder@donavida.local>';
+
+// "DonaVida <donavida.ar@gmail.com>" → { name: 'DonaVida', email: 'donavida.ar@gmail.com' } (lo que pide Brevo)
+function separarRemitente(remitente) {
+  const partes = remitente.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
+  return partes ? { name: partes[1] || undefined, email: partes[2] } : { email: remitente.trim() };
+}
+
+// Brevo: POST /v3/smtp/email con la clave en el encabezado api-key (https://developers.brevo.com)
+async function enviarPorBrevo({ to, subject, text, html }) {
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: separarRemitente(REMITENTE), to: [{ email: to }], subject, textContent: text, htmlContent: html }),
+    signal: AbortSignal.timeout(ESPERA_MAXIMA_MS),
+  });
+  if (!res.ok) {
+    const detalle = await res.text().catch(() => '');
+    throw new Error(`Brevo respondió ${res.status}: ${detalle.slice(0, 200)}`);
+  }
+}
+
+// Todos los correos de DonaVida pasan por acá
+function enviar(mensaje) {
+  if (process.env.BREVO_API_KEY) return enviarPorBrevo(mensaje);
+  return transporte.sendMail({ from: REMITENTE, ...mensaje });
+}
 
 // El nombre lo escribe el usuario: se escapa para que no pueda meter HTML en el correo
 function escaparHtml(texto) {
@@ -17,8 +52,7 @@ function escaparHtml(texto) {
 // El enlace lleva al front, que toma el token de la URL y llama a POST /api/auth/verificar-email
 async function enviarCorreoVerificacion({ email, nombre, token }) {
   const enlace = `${process.env.APP_URL || 'http://localhost:5173'}/?token=${encodeURIComponent(token)}`;
-  await transporte.sendMail({
-    from: REMITENTE,
+  await enviar({
     to: email,
     subject: 'Activá tu cuenta de DonaVida',
     text: [
@@ -46,8 +80,7 @@ async function enviarCorreoVerificacion({ email, nombre, token }) {
 // TAREA-11: aviso a un donante convocado. Lleva el motivo, la institución y la distancia (DV-9)
 async function enviarCorreoAlerta({ email, nombre, titulo, motivo, institucion, direccion, distanciaKm }) {
   const enlace = process.env.APP_URL || 'http://localhost:5173';
-  await transporte.sendMail({
-    from: REMITENTE,
+  await enviar({
     to: email,
     subject: titulo,
     text: [
@@ -75,8 +108,7 @@ async function enviarCorreoAlerta({ email, nombre, titulo, motivo, institucion, 
 
 // TAREA-10 (DV-10): recordatorio el día anterior al turno, con la dirección y cómo llegar
 async function enviarCorreoRecordatorio({ email, nombre, institucion, direccion, fecha, horaInicio, horaFin, enlaceMapa }) {
-  await transporte.sendMail({
-    from: REMITENTE,
+  await enviar({
     to: email,
     subject: `Mañana te esperamos en ${institucion}`,
     text: [
@@ -110,8 +142,7 @@ async function enviarCorreoRecordatorio({ email, nombre, institucion, direccion,
 // TAREA-13 (DV-14): la necesidad se cubrió antes de que el donante fuera. Se le avisa que no hace falta
 // que vaya y se le agradece igual (criterio: "el que viaja al hospital para nada no vuelve más")
 async function enviarCorreoAgradecimiento({ email, nombre, institucion }) {
-  await transporte.sendMail({
-    from: REMITENTE,
+  await enviar({
     to: email,
     subject: `¡Gracias! Ya no hace falta que vayas a ${institucion}`,
     text: [
@@ -133,8 +164,7 @@ async function enviarCorreoAgradecimiento({ email, nombre, institucion }) {
 // TAREA-13 (DV-14): la necesidad se cubrió y el hospital pide a los que tenían turno que elijan otro día
 async function enviarCorreoReprogramar({ email, nombre, institucion, fecha, horaInicio, horaFin }) {
   const enlace = process.env.APP_URL || 'http://localhost:5173';
-  await transporte.sendMail({
-    from: REMITENTE,
+  await enviar({
     to: email,
     subject: `${institucion} te pide cambiar el día de tu turno`,
     text: [
