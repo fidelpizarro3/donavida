@@ -21,7 +21,11 @@ const panelRoutes = require('./routes/panel.routes');
 const estadisticasRoutes = require('./routes/estadisticas.routes');
 
 const app = express();
-app.use(cors());
+// CORS: qué sitios pueden llamar a la API desde el navegador.
+// En producción, solo los de CORS_ORIGEN (el front publicado; varios, separados por coma).
+// Sin la variable (desarrollo y tests) se acepta cualquiera, como hasta ahora
+const origenesPermitidos = process.env.CORS_ORIGEN?.split(',').map((origen) => origen.trim()).filter(Boolean);
+app.use(cors({ origin: origenesPermitidos?.length ? origenesPermitidos : true }));
 app.use(express.json());
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
