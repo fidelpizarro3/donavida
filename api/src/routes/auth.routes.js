@@ -1,8 +1,9 @@
 const { Router } = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
-const { enviarCorreoVerificacion } = require('../lib/correo');
+const { enviarCorreoVerificacion, enviarCorreoRestablecer, enviarCorreoContrasenaCambiada } = require('../lib/correo');
 const { autenticar } = require('../middlewares/auth');
 const {
   GRUPOS_VALIDOS,
@@ -28,12 +29,35 @@ const router = Router();
 const ROLES_REGISTRABLES = ['donante', 'institucion'];
 const DURACION_TOKEN_SESION = '8h';
 const DURACION_TOKEN_VERIFICACION = '24h';
+const DURACION_TOKEN_RESTABLECER = '1h';
 
 // Secreto criptográfico independiente para los tokens de validación de correo.
 // Evita que un token de verificación pueda usarse para autenticar rutas protegidas.
 function getSecretVerificacion() {
   return process.env.JWT_SECRET + '_email_verif_unique';
 }
+
+// Otro secreto para recuperar la cuenta: un token de verificación no sirve para cambiar la contraseña, ni al revés
+function getSecretRestablecer() {
+  return process.env.JWT_SECRET + '_restablecer_contrasena';
+}
+
+// "Huella" de la contraseña actual: va dentro del token de recuperación. Cuando la contraseña cambia, la huella
+// ya no coincide y el enlace deja de servir. Así cada enlace sirve una sola vez, sin guardar nada en la base
+function huellaDeContrasena(usuario) {
+  return crypto.createHash('sha256').update(usuario.passwordHash).digest('hex').slice(0, 16);
+}
+
+function generarTokenRestablecer(usuario) {
+  return jwt.sign(
+    { sub: usuario.idUsuario, proposito: 'restablecer_contrasena', huella: huellaDeContrasena(usuario) },
+    getSecretRestablecer(),
+    { expiresIn: DURACION_TOKEN_RESTABLECER }
+  );
+}
+
+// Las mismas reglas que en el registro (bcrypt solo tiene en cuenta los primeros 72 bytes)
+const esContrasenaValida = (password) => typeof password === 'string' && password.length >= 8 && Buffer.byteLength(password) <= 72;
 
 // Lo que se puede mostrar de un usuario (nunca el hash de la contraseña)
 function datosPublicos(usuario) {
@@ -283,6 +307,67 @@ router.post('/reenviar-verificacion', async (req, res) => {
 
   // Misma respuesta exista o no la cuenta: así no se revela qué emails están registrados
   res.json({ ok: true, mensaje: 'Si el email está registrado y sin verificar, te enviamos un nuevo enlace de activación.' });
+});
+
+// POST /api/auth/olvide-contrasena: { email } → manda un enlace para elegir una contraseña nueva
+router.post('/olvide-contrasena', async (req, res) => {
+  const { email } = req.body ?? {};
+  if (!esEmailValido(email)) {
+    return datosInvalidos(res, 'El email no es válido');
+  }
+
+  const usuario = await prisma.usuario.findUnique({ where: { email: email.trim().toLowerCase() } });
+  if (usuario?.activo) {
+    try {
+      await enviarCorreoRestablecer({ email: usuario.email, nombre: usuario.nombre, token: generarTokenRestablecer(usuario) });
+    } catch (err) {
+      console.error(`No se pudo enviar el correo para recuperar la cuenta de ${usuario.email}:`, err.message);
+    }
+  }
+
+  // Misma respuesta exista o no la cuenta: así no se revela qué emails están registrados
+  res.json({ ok: true, mensaje: 'Si el email está registrado, te enviamos un enlace para elegir una contraseña nueva. Revisá también la carpeta de spam.' });
+});
+
+// POST /api/auth/restablecer-contrasena: { token, password } → guarda la contraseña nueva
+router.post('/restablecer-contrasena', async (req, res) => {
+  const { token, password } = req.body ?? {};
+  if (!token || typeof token !== 'string') {
+    return datosInvalidos(res, 'Falta el enlace de recuperación');
+  }
+  if (!esContrasenaValida(password)) {
+    return datosInvalidos(res, 'La contraseña debe tener entre 8 y 72 caracteres');
+  }
+
+  const enlaceInvalido = () => res.status(400).json({
+    error: { codigo: 'TOKEN_INVALIDO', mensaje: 'El enlace venció o ya se usó. Pedí uno nuevo desde "¿Olvidaste tu contraseña?"' },
+  });
+
+  let payload;
+  try {
+    payload = jwt.verify(token, getSecretRestablecer());
+  } catch {
+    return enlaceInvalido();
+  }
+  if (payload.proposito !== 'restablecer_contrasena' || !payload.sub) return enlaceInvalido();
+
+  const usuario = await prisma.usuario.findUnique({ where: { idUsuario: payload.sub } });
+  // Si la contraseña ya cambió desde que se mandó el enlace, la huella no coincide: el enlace ya se usó
+  if (!usuario || !usuario.activo || payload.huella !== huellaDeContrasena(usuario)) return enlaceInvalido();
+
+  await prisma.usuario.update({
+    where: { idUsuario: usuario.idUsuario },
+    // Abrir el enlace demuestra que el correo es suyo: si la cuenta no estaba activada, queda activada
+    data: { passwordHash: await bcrypt.hash(password, 10), emailVerificado: true },
+  });
+
+  try {
+    await enviarCorreoContrasenaCambiada({ email: usuario.email, nombre: usuario.nombre });
+  } catch (err) {
+    console.error(`No se pudo enviar el aviso de contraseña cambiada a ${usuario.email}:`, err.message);
+  }
+
+  res.json({ ok: true, mensaje: 'Listo: ya podés iniciar sesión con tu contraseña nueva.' });
 });
 
 // POST /api/auth/login
