@@ -90,7 +90,7 @@ export function Login({ emailInicial = '', onLoginExitoso, onIrARegistro, onIrAV
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" className="btn btn-primary" disabled={cargando}>
             {cargando ? 'Ingresando...' : 'Iniciar Sesión'}
           </button>

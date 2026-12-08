@@ -243,7 +243,7 @@ export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
           {/* Criterio 2: Horarios preferidos de contacto */}
           <div className="form-group full-width" style={{ marginTop: '0.5rem' }}>
             <strong>Horarios preferidos de contacto (opcional)</strong>
-            <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '1rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
               <div style={{ flex: 1 }}>
                 <label htmlFor="reg-hdesde">Desde</label>
                 <input
@@ -284,7 +284,7 @@ export function RegistroDonante({ onRegistroExitoso, onIrALogin, apiUrl }) {
           </div>
         </div>
 
-        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
           <button type="submit" className="btn btn-primary" disabled={cargando}>
             {cargando ? 'Registrando...' : 'Completar Registro'}
           </button>
