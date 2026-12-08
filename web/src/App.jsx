@@ -3,6 +3,7 @@ import { Inicio } from './components/Inicio'
 import { Logo } from './components/Logo'
 import { RegistroDonante } from './components/RegistroDonante'
 import { VerificarEmail } from './components/VerificarEmail'
+import { RecuperarContrasena } from './components/RecuperarContrasena'
 import { Login } from './components/Login'
 import { PerfilDonante } from './components/PerfilDonante'
 import { PanelInstitucion } from './components/PanelInstitucion'
@@ -40,11 +41,16 @@ export default function App() {
   const [vista, setVista] = useState(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('token')) return 'verificar'
+    if (params.get('restablecer')) return 'recuperar'
     return localStorage.getItem('donavida_token') ? 'perfil' : 'inicio'
   })
   // Token de activación: viene del enlace del correo (?token=...) o, en modo desarrollo, de la respuesta del registro
   const [tokenVerificacion, setTokenVerificacion] = useState(
     () => new URLSearchParams(window.location.search).get('token') || ''
+  )
+  // Token para elegir una contraseña nueva: viene del enlace del correo de recuperación (?restablecer=...)
+  const [tokenRestablecer, setTokenRestablecer] = useState(
+    () => new URLSearchParams(window.location.search).get('restablecer') || ''
   )
   // Token con el que se abrió la app desde el enlace del correo: con ese, la cuenta se activa sola
   const [tokenDelEnlace] = useState(() => new URLSearchParams(window.location.search).get('token') || '')
@@ -199,6 +205,16 @@ export default function App() {
               onLoginExitoso={handleLoginExitoso}
               onIrARegistro={() => irA('registro')}
               onIrAVerificar={handleIrAVerificar}
+              onOlvideContrasena={(email) => { setEmailTemporal(email); setTokenRestablecer(''); irA('recuperar') }}
+              apiUrl={API_URL}
+            />
+          )}
+
+          {vista === 'recuperar' && (
+            <RecuperarContrasena
+              token={tokenRestablecer}
+              emailInicial={emailTemporal}
+              onIrALogin={(email = '') => { setEmailTemporal(email); setTokenRestablecer(''); setVieneDelAlta(false); irA('login') }}
               apiUrl={API_URL}
             />
           )}

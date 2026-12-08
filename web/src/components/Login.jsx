@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-export function Login({ emailInicial = '', onLoginExitoso, onIrARegistro, onIrAVerificar, apiUrl }) {
+export function Login({ emailInicial = '', onLoginExitoso, onIrARegistro, onIrAVerificar, onOlvideContrasena, apiUrl }) {
   const [email, setEmail] = useState(emailInicial)
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
@@ -83,6 +83,11 @@ export function Login({ emailInicial = '', onLoginExitoso, onIrARegistro, onIrAV
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          {onOlvideContrasena && (
+            <button type="button" className="btn-link" style={{ marginTop: '0.4rem' }} onClick={() => onOlvideContrasena(email.trim())}>
+              ¿Olvidaste tu contraseña?
+            </button>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: '1rem', marginTop: '1.5rem', alignItems: 'center' }}>

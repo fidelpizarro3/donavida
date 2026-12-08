@@ -190,8 +190,58 @@ async function enviarCorreoReprogramar({ email, nombre, institucion, fecha, hora
   });
 }
 
+// Recuperar la cuenta: enlace para elegir una contraseña nueva (vence en 1 hora y sirve una sola vez)
+async function enviarCorreoRestablecer({ email, nombre, token }) {
+  const enlace = `${process.env.APP_URL || 'http://localhost:5173'}/?restablecer=${encodeURIComponent(token)}`;
+  await enviar({
+    to: email,
+    subject: 'Elegí una contraseña nueva para DonaVida',
+    text: [
+      `Hola ${nombre}:`,
+      '',
+      'Pediste cambiar la contraseña de tu cuenta de DonaVida. Para elegir una nueva abrí este enlace (vence en 1 hora):',
+      enlace,
+      '',
+      'Si no lo pediste vos, ignorá este correo: tu contraseña sigue siendo la misma.',
+    ].join('\n'),
+    html: `
+      <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1f1a1a">
+        <h1 style="color:#c92a2a;font-size:24px;margin:0 0 24px">DonaVida</h1>
+        <p style="font-size:16px;line-height:1.5">Hola ${escaparHtml(nombre)}:</p>
+        <p style="font-size:16px;line-height:1.5">Pediste cambiar la contraseña de tu cuenta. Para elegir una nueva tocá el botón:</p>
+        <p style="text-align:center;margin:32px 0">
+          <a href="${enlace}" style="background:#c92a2a;color:#fff;text-decoration:none;font-weight:bold;padding:14px 28px;border-radius:999px;display:inline-block">Elegir una contraseña nueva</a>
+        </p>
+        <p style="font-size:13px;color:#6b6262;line-height:1.5">El enlace vence en 1 hora y sirve una sola vez. Si no lo pediste vos, ignorá este correo: tu contraseña sigue siendo la misma.</p>
+      </div>`,
+  });
+}
+
+// Aviso después del cambio: si no fue el dueño de la cuenta, se entera
+async function enviarCorreoContrasenaCambiada({ email, nombre }) {
+  await enviar({
+    to: email,
+    subject: 'Cambiaste tu contraseña de DonaVida',
+    text: [
+      `Hola ${nombre}:`,
+      '',
+      'La contraseña de tu cuenta de DonaVida se cambió recién.',
+      'Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, pedí una contraseña nueva desde "¿Olvidaste tu contraseña?" y avisale a la institución.',
+    ].join('\n'),
+    html: `
+      <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1f1a1a">
+        <h1 style="color:#c92a2a;font-size:24px;margin:0 0 24px">DonaVida</h1>
+        <p style="font-size:16px;line-height:1.5">Hola ${escaparHtml(nombre)}:</p>
+        <p style="font-size:16px;line-height:1.5">La contraseña de tu cuenta de DonaVida <strong>se cambió recién</strong>.</p>
+        <p style="font-size:14px;line-height:1.5;color:#6b6262">Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, pedí una contraseña nueva desde "¿Olvidaste tu contraseña?" y avisale a la institución.</p>
+      </div>`,
+  });
+}
+
 module.exports = {
   enviarCorreoVerificacion,
+  enviarCorreoRestablecer,
+  enviarCorreoContrasenaCambiada,
   enviarCorreoAlerta,
   enviarCorreoRecordatorio,
   enviarCorreoAgradecimiento,
