@@ -3673,3 +3673,15 @@ input[type='radio'] {
   max-width: none;
   margin: -0.5rem 0 1rem;
 }
+
+/* Portada: por qué no se pudo usar la ubicación (y cómo habilitarla) */
+.ubicacion-error {
+  display: block;
+  margin-top: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: var(--warning-light);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
