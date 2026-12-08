@@ -1,6 +1,6 @@
 # Base de demo
 
-Una base **aparte** (`donavida_demo`), con unos 6 meses de actividad de una red de 4 instituciones del Alto Valle y los casos de la presentación listos para hoy. Tu base de desarrollo y los puertos de siempre (3000 y 5173) no se tocan.
+Una base **aparte** (`donavida_demo`), con unos 6 meses de actividad de una red de 4 instituciones del Alto Valle y todo listo para el caso de la presentación. Tu base de desarrollo y los puertos de siempre (3000 y 5173) no se tocan.
 
 ## Cómo levantarla
 
@@ -14,7 +14,9 @@ Con Docker Desktop abierto:
 
 - **Las fechas son relativas a hoy:** hay que prepararla la mañana de la presentación (o el mismo día, antes de mostrarla).
 - **Para empezar de cero** (por ejemplo, después de un ensayo): cerrar la API de demo, volver a correr `npm run demo:preparar` y levantarla de nuevo.
-- Los correos que manda la demo (recordatorios, alertas) llegan a Mailpit: http://localhost:8025.
+- Los correos que manda la demo (alertas, recordatorios, agradecimientos) llegan a Mailpit: http://localhost:8025.
+- **Avisos al celular (push):** necesitan `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` en `api/.env` (se generan con `npx web-push generate-vapid-keys`). La suscripción del navegador se guarda en la base: después de cada `npm run demo:preparar`, entrar como Camila (y Bruno, si se usa otro celular) y tocar **Activar avisos al celular** en Inicio. Sin la suscripción, la alerta llega por correo a Mailpit.
+- **Si hiciste `git pull` y cambió el esquema de la base**, corré `npx prisma generate` en `api/` antes de prepararla.
 
 ## Usuarios
 
@@ -28,35 +30,33 @@ La clave de todos es `Demo2026`.
 | `altovalle@demo.test` | Hospital Comunitario Alto Valle (Cipolletti) |
 | `confluencia@demo.test` | Centro de Hemoterapia Confluencia (Plottier): banco de sangre, presta a los hospitales |
 | `ruta7@demo.test` | Clínica Ruta 7 (Centenario): pidió el alta y todavía no está aprobada |
-| `lucia@demo.test` | Donante O+, donó 2 veces este año y tiene **turno hoy** en el Regional |
-| `martin@demo.test` | Donante O+: ayer le llegó una **alerta** que todavía no contestó |
-| `sofia@demo.test` | Donante B+: **donó hace 20 días**, todavía no puede volver a donar |
-| `diego@demo.test` | Donante O+: **se tatuó** hace 2 meses, diferido por el cuestionario |
-| `tomas@demo.test` | Donante recién registrado, **sin grupo sanguíneo** |
+| `camila@demo.test` | Donante O−, a pocas cuadras del Regional: la **primera** que sugiere la convocatoria |
+| `bruno@demo.test` | Donante O−, a unos 2 km del Regional: el **segundo** |
 
-Hay además unos 430 donantes más, con correos como `nombre.apellido23@demo.test` y la misma clave.
+Camila y Bruno son los **únicos donantes O−** de la red. Hay además 20 donantes de otros grupos (correos como `nombre.apellido7@demo.test`, misma clave): solo están para que haya historial y estadísticas, y no aparecen en la convocatoria de O−.
+
+## La demo en vivo, paso a paso
+
+1. **Regional** (`regional@demo.test`) publica una necesidad: **6 unidades de glóbulos rojos O−, urgente**.
+2. **Buscar en la red:** el **Centro de Hemoterapia Confluencia** puede prestar **4**. Se pide la transferencia.
+3. **Convocar** por las **2** que faltan: la lista sugiere a **Camila** y a **Bruno**, y a nadie más. Se convoca a los dos.
+4. **Camila** y **Bruno** reciben la alerta (push o correo), la aceptan y reservan un turno **para hoy** (hay lugar).
+5. **Confluencia** (`confluencia@demo.test`) acepta la transferencia; el **Regional** confirma la recepción: 4 de 6.
+6. El **Regional** escanea el QR del carné de cada uno y registra las donaciones: **6 de 6**, la necesidad **se cubre y se cierra**.
+
+Como los dos donan, nadie queda pendiente y no sale el correo de "ya no hace falta". Si la recepción se confirma cuando uno de los dos todavía no reservó turno, la necesidad queda en 5 de 6 y sigue abierta hasta que done.
 
 ## Qué muestra cada pantalla
 
 **Donantes**
-- **Lucía:** carné con 2 donaciones y el **QR del turno de hoy** (al registrar la de hoy llega a 3, el máximo del año para las mujeres), su historial con el comprobante en PDF de cada donación y la tarjeta para compartir.
-- **Martín:** la alerta de la cirugía programada del Regional. Puede aceptarla y reservar un turno para mañana: el carné pasa a mostrar el QR.
-- **Sofía:** el carné dice desde qué fecha puede volver a donar.
-- **Diego:** no habilitado, con el motivo (el tatuaje) y la fecha de reingreso.
-- **Tomás:** no sabe su grupo, así que no lo convocan: en Inicio aparece **"Doná sin esperar una convocatoria"** con los centros cercanos y sus horarios. Cuando el hospital registra su donación, carga el grupo que dio el laboratorio y queda **verificado** en su perfil (antes de donar, el carné dice que se determina en su primera donación).
+- **Camila y Bruno:** O−, habilitados, con el grupo verificado y 1 donación en el carné (hace 5 y 4 meses). Sin alertas hasta que el Regional convoca; después, la alerta en Mis alertas, el turno de hoy y el **QR** en el carné. Al registrar la donación, el historial suma el comprobante en PDF.
 
 **Hospital Regional del Valle** (`regional@demo.test`)
-- **Necesidades:**
-  - una **urgente de O−** publicada hoy temprano y todavía sin convocar. La búsqueda en la red propone **2 unidades del banco de sangre**; las otras 4 se convocan entre los donantes O− cercanos;
-  - **8 unidades de O+** para una cirugía programada, convocada hace 3 días, con 2 unidades de O+ que el banco de sangre ya mandó (**en camino**);
-  - 6 meses de historial: cubiertas con donantes, con transferencias o con las dos, vencidas sin cubrir y alguna cerrada a mano.
-- **Agenda y turnos:** turnos de hoy (entre ellos el de Lucía, para **escanear su carné** y registrar la donación) y de los próximos días.
+- **Necesidades:** ninguna abierta. La **urgencia de O−** se **publica en vivo** (ver el paso a paso). Debajo, 6 meses de historial: cubiertas con donantes, con transferencias o con las dos, vencidas sin cubrir y alguna cerrada a mano.
+- **Agenda y turnos:** lugar libre hoy para los turnos de Camila y Bruno.
 - **Stock:** unidades por vencer y alguna vencida **pendiente de descarte**.
-- **Stock y demanda (glóbulos rojos):** **O− en rojo**, **A+ en amarillo** y el resto en verde. La tasa de presentación sale del historial.
-- **Transferencias:**
-  - una **para responder**: la Clínica del Limay pide 3 unidades de B+;
-  - una **en camino**: la del banco de sangre, para confirmar la recepción;
-  - el historial.
+- **Stock y demanda (glóbulos rojos):** con la urgencia ya publicada, **O− en rojo**, **A+ en amarillo** y el resto en verde. La tasa de presentación sale del historial.
+- **Transferencias:** ninguna en curso (la de O− se pide en vivo) y el historial.
 - **Estadísticas:** 6 meses de necesidades, tiempos de cobertura, respuesta de los donantes y unidades vencidas.
 
 **Administración** (`admin@demo.test`)
@@ -84,7 +84,7 @@ Los scripts están en `api/scripts/demo/`:
 - las unidades vencen a los 42 días (glóbulos rojos) o a los 5 (plaquetas): se usa primero la que vence antes, y las vencidas se descartan unos días después;
 - las transferencias pasan por pendiente, aceptada y recibida, o se rechazan o vencen. Solo se presta lo que deja a la otra institución por encima de su mínimo.
 
-**Lo que hace el sistema se hace con sus propias funciones:** el cuestionario de aptitud, los 2 meses después de cada donación (y el tope del año), el "no apto" del control médico y las transferencias de hoy.
+**Lo que hace el sistema se hace con sus propias funciones:** el cuestionario de aptitud, los 2 meses después de cada donación (y el tope del año) y el "no apto" del control médico.
 
 **Al final, el script verifica con las funciones de la API** que cada pantalla muestre lo que dice esta guía. También revisa que, al arrancar, la API no tenga nada vencido sin marcar.
 
