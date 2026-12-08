@@ -238,8 +238,38 @@ async function enviarCorreoContrasenaCambiada({ email, nombre }) {
   });
 }
 
+// Alguien intentó registrarse con el email o el DNI de una cuenta que ya existe. La pantalla del registro no lo dice
+// (así no se puede averiguar quién es donante probando datos): se le avisa acá, solo al dueño de la cuenta
+async function enviarCorreoIntentoRegistro({ email, nombre, porDocumento }) {
+  const enlace = process.env.APP_URL || 'http://localhost:5173';
+  const que = porDocumento ? 'tu número de documento' : 'tu correo';
+  await enviar({
+    to: email,
+    subject: 'Alguien intentó crear una cuenta de DonaVida con tus datos',
+    text: [
+      `Hola ${nombre}:`,
+      '',
+      `Alguien intentó registrarse en DonaVida con ${que}, pero ya tenés una cuenta.`,
+      `Si fuiste vos, iniciá sesión en ${enlace}. Si no te acordás la contraseña, usá "¿Olvidaste tu contraseña?".`,
+      'Si no fuiste vos, no tenés que hacer nada: tu cuenta sigue igual.',
+    ].join('\n'),
+    html: `
+      <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;color:#1f1a1a">
+        <h1 style="color:#c92a2a;font-size:24px;margin:0 0 24px">DonaVida</h1>
+        <p style="font-size:16px;line-height:1.5">Hola ${escaparHtml(nombre)}:</p>
+        <p style="font-size:16px;line-height:1.5">Alguien intentó registrarse en DonaVida con <strong>${que}</strong>, pero ya tenés una cuenta.</p>
+        <p style="font-size:16px;line-height:1.5">Si fuiste vos, iniciá sesión. Si no te acordás la contraseña, usá "¿Olvidaste tu contraseña?".</p>
+        <p style="text-align:center;margin:32px 0">
+          <a href="${enlace}" style="background:#c92a2a;color:#fff;text-decoration:none;font-weight:bold;padding:14px 28px;border-radius:999px;display:inline-block">Ir a DonaVida</a>
+        </p>
+        <p style="font-size:13px;color:#6b6262;line-height:1.5">Si no fuiste vos, no tenés que hacer nada: tu cuenta sigue igual.</p>
+      </div>`,
+  });
+}
+
 module.exports = {
   enviarCorreoVerificacion,
+  enviarCorreoIntentoRegistro,
   enviarCorreoRestablecer,
   enviarCorreoContrasenaCambiada,
   enviarCorreoAlerta,

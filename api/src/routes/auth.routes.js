@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
-const { enviarCorreoVerificacion, enviarCorreoRestablecer, enviarCorreoContrasenaCambiada } = require('../lib/correo');
+const { enviarCorreoVerificacion, enviarCorreoRestablecer, enviarCorreoContrasenaCambiada, enviarCorreoIntentoRegistro } = require('../lib/correo');
 const { autenticar } = require('../middlewares/auth');
 const {
   GRUPOS_VALIDOS,
@@ -221,23 +221,50 @@ router.post('/registro', async (req, res) => {
 
     const correoEnviado = await enviarEnlaceVerificacion(usuarioCreado);
 
-    res.status(201).json({
-      ...datosPublicos(usuarioCreado),
-      mensaje: correoEnviado
-        ? 'Registro exitoso. Te enviamos un correo con el enlace para activar la cuenta.'
-        : 'Registro exitoso, pero no pudimos enviar el correo de activación. Pedí un enlace nuevo desde "Verificar email".',
-    });
+    res.status(201).json(respuestaRegistro(
+      usuarioCreado,
+      correoEnviado
+        ? REGISTRO_OK
+        : 'Registro exitoso, pero no pudimos enviar el correo de activación. Pedí un enlace nuevo desde "Verificar email".'
+    ));
   } catch (err) {
     if (err.code === 'P2002') {
-      const campo = err.meta?.target?.[0];
-      const mensaje = campo === 'documento'
-        ? 'Ya existe un donante registrado con ese documento'
-        : 'Ya existe una cuenta con ese email';
-      return res.status(409).json({ error: { codigo: 'CONFLICTO', mensaje } });
+      // El email o el DNI ya están registrados. No se dice en pantalla: si no, cualquiera podría averiguar si una
+      // persona es donante probando su email o su DNI (dato de salud). La respuesta es idéntica a la de un registro
+      // nuevo, y el aviso va solo al correo del dueño de la cuenta
+      const emailIngresado = email.trim().toLowerCase();
+      await avisarIntentoDeRegistro(err.meta?.target?.[0], emailIngresado, docNormalizado);
+      return res.status(201).json(respuestaRegistro({ email: emailIngresado, nombre: nombre.trim(), apellido: apellido.trim(), rol }, REGISTRO_OK));
     }
     throw err;
   }
 });
+
+const REGISTRO_OK = 'Registro exitoso. Te enviamos un correo con el enlace para activar la cuenta.';
+
+// Lo que responde el registro, haya creado la cuenta o no (sin el id: si no, se distinguiría un caso del otro)
+function respuestaRegistro({ email, nombre, apellido, rol }, mensaje) {
+  return { email, nombre, apellido, rol, emailVerificado: false, mensaje };
+}
+
+// Le avisa al dueño de la cuenta que ya existe. Si nunca la activó, le llega de nuevo el enlace de activación
+// (seguramente se olvidó de que se había registrado). Un error al mandar el correo no cambia la respuesta
+async function avisarIntentoDeRegistro(campo, emailIngresado, documento) {
+  try {
+    const porDocumento = campo === 'documento';
+    const usuario = porDocumento
+      ? (await prisma.donante.findUnique({ where: { documento }, include: { usuario: true } }))?.usuario
+      : await prisma.usuario.findUnique({ where: { email: emailIngresado } });
+    if (!usuario || !usuario.activo) return;
+    if (!usuario.emailVerificado && !porDocumento) {
+      await enviarEnlaceVerificacion(usuario);
+      return;
+    }
+    await enviarCorreoIntentoRegistro({ email: usuario.email, nombre: usuario.nombre, porDocumento });
+  } catch (err) {
+    console.error('No se pudo avisar el intento de registro:', err.message);
+  }
+}
 
 // POST /api/auth/verificar-email (Criterio 4: validación del correo para activar cuenta)
 router.post('/verificar-email', async (req, res) => {
