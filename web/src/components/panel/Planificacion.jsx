@@ -330,6 +330,13 @@ export function Planificacion({ token, apiUrl, esAdmin = false }) {
     setForm(null)
     setEscenarios([])
     setInterpretacion(null)
+    // También la vista: un escenario puede haber cambiado qué se mira ("mostrame plaquetas O negativo").
+    // Si no, después de restablecer se sigue viendo ese componente y ese grupo, y parece que no se restableció nada
+    setComponente('globulos_rojos')
+    setGrupo('')
+    setTexto('')
+    setErrorIa(null)
+    setAnalisis(null)
   }
 
   // Pedidos al asistente con IA (mismos encabezados que la proyección)
